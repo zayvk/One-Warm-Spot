@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { playClick, playHover } from '../game/audio/soundEngine.ts';
 import { exportBackup } from '../game/engine/backup.ts';
@@ -13,8 +13,8 @@ export interface ConfirmOverwriteModalProps {
 }
 
 /**
- * ConfirmOverwriteModal — Warm frosted-glass safety prompt shown before
- * replacing an existing saved shelter.
+ * ConfirmOverwriteModal — Top-layer safety dialog (`<dialog>.showModal()` + portal)
+ * shown before replacing an existing saved shelter.
  */
 export default function ConfirmOverwriteModal({
   siteName,
@@ -24,8 +24,12 @@ export default function ConfirmOverwriteModal({
   onConfirm,
 }: ConfirmOverwriteModalProps) {
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const handledRef = useRef(false);
 
   const handleCancel = useCallback(() => {
+    if (handledRef.current) return;
+    handledRef.current = true;
     playClick();
     onCancel();
   }, [onCancel]);
@@ -37,13 +41,30 @@ export default function ConfirmOverwriteModal({
   }, [saveState]);
 
   const handleStartFresh = useCallback(() => {
+    if (handledRef.current) return;
+    handledRef.current = true;
     playClick();
     onConfirm();
   }, [onConfirm]);
 
+  /* Promote into the browser Top Layer (`#top-layer`) so no Title/HUD layer can paint over it */
+  useLayoutEffect(() => {
+    const el = dialogRef.current;
+    if (!el) return;
+    if (typeof el.showModal === 'function') {
+      if (!el.open) el.showModal();
+      return () => {
+        if (el.open) el.close();
+      };
+    }
+    el.setAttribute('open', '');
+    return undefined;
+  }, []);
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         handleCancel();
       }
@@ -53,33 +74,23 @@ export default function ConfirmOverwriteModal({
   }, [handleCancel]);
 
   const modal = (
-    <div
+    <dialog
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="overwrite-modal-title"
-      onClick={handleCancel}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9999,
-        isolation: 'isolate',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '8px',
-        background: 'rgba(36, 28, 20, 0.72)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
-        animation: 'owsModalFade 200ms ease',
+      className="ows-overwrite-dialog"
+      onCancel={(e) => {
+        e.preventDefault();
+        handleCancel();
       }}
+      onClick={handleCancel}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="ows-modal-card"
         style={{
-          background: 'rgba(252, 248, 242, 0.98)',
-          backdropFilter: 'blur(14px)',
-          WebkitBackdropFilter: 'blur(14px)',
+          background: '#fcf8f2',
           border: '1.5px solid var(--terra-200)',
           borderRadius: 'var(--radius-lg)',
           padding: 'clamp(16px, 4dvh, 24px)',
@@ -174,14 +185,7 @@ export default function ConfirmOverwriteModal({
           </button>
         </div>
       </div>
-
-      <style>{`
-        @keyframes owsModalFade {
-          from { opacity: 0; }
-          to   { opacity: 1; }
-        }
-      `}</style>
-    </div>
+    </dialog>
   );
 
   return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal;

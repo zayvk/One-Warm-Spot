@@ -3285,7 +3285,7 @@ button:disabled {
   border-radius: 10px;
   background: rgba(255, 252, 246, 0.75);
   border: 1px solid rgba(201, 154, 92, 0.4);
-  transition: background 220ms ease, border-color 220ms ease;
+  transition: background 100ms ease, border-color 100ms ease;
 }
 
 .ows-rum-target__icon {
@@ -3690,7 +3690,29 @@ button:disabled {
   width: 112%;
   height: 112%;
   object-fit: cover;
-  filter: blur(22px) brightness(0.62);
+  filter: blur(22px) brightness(0.84);
+}
+
+/* Soft edge feather on stage-fitted 16:9 paintings when taller/wider viewports show blurred fill */
+.ows-stage-feather-y {
+  mask-image: linear-gradient(to bottom, transparent 0%, black 5%, black 95%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 5%, black 95%, transparent 100%);
+}
+
+.ows-stage-feather-x {
+  mask-image: linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%);
+}
+
+.ows-stage-feather-xy {
+  mask-image:
+    linear-gradient(to bottom, transparent 0%, black 5%, black 95%, transparent 100%),
+    linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%);
+  -webkit-mask-image:
+    linear-gradient(to bottom, transparent 0%, black 5%, black 95%, transparent 100%),
+    linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%);
+  mask-composite: intersect;
+  -webkit-mask-composite: source-in;
 }
 
 .ows-room-stage {
@@ -3858,12 +3880,14 @@ button:disabled {
   transform: translateX(-50%);
   pointer-events: none;
   user-select: none;
+  transition: none;
 }
 
 .ows-room-traveler__art {
   position: relative;
   display: block;
   height: 100%;
+  transition: none;
 }
 
 .ows-room-traveler__art img {
@@ -3874,7 +3898,7 @@ button:disabled {
   max-width: none;
   pointer-events: none;
   user-select: none;
-  transition: filter 900ms ease;
+  transition: none;
 }
 
 .ows-room--day .ows-room-traveler__art img {

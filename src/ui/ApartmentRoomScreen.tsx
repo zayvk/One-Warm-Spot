@@ -175,6 +175,10 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
   const safe = useMemo(() => roomSafeArea(layout), [layout]);
   const stage = useMemo(() => fitStage(viewW, viewH, ROOM_ART_W, ROOM_ART_H, safe), [viewW, viewH, safe]);
   const showFill = stageLeavesGaps(stage, viewW, viewH);
+  const gapX = showFill && (stage.x > 0.5 || stage.x + stage.width < viewW - 0.5);
+  const gapY = showFill && (stage.y > 0.5 || stage.y + stage.height < viewH - 0.5);
+  const featherClass =
+    gapX && gapY ? 'ows-stage-feather-xy' : gapY ? 'ows-stage-feather-y' : gapX ? 'ows-stage-feather-x' : '';
   useHudStageFrame(stage);
 
   useEffect(() => {
@@ -494,13 +498,12 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
 
       {/* The 1376×768 room stage — shell, furniture, traveler and light share its coordinates */}
       <div
-        className={`ows-room-stage ${ready ? 'ows-room-stage--ready' : ''}`}
+        className={`ows-room-stage ${ready ? 'ows-room-stage--ready' : ''} ${featherClass}`}
         style={{
           left: `${stage.x}px`,
           top: `${stage.y}px`,
           width: `${stage.width}px`,
           height: `${stage.height}px`,
-          boxShadow: showFill ? '0 0 40px rgba(20, 16, 12, 0.45)' : undefined,
         }}
       >
         <div className="ows-room-layer ows-room-layer--shell" style={layerStyle(PARALLAX.shell)}>
@@ -571,8 +574,9 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
             );
           })}
 
-          {/* Player's chosen traveler, Y-sorted seamlessly among the furniture */}
+          {/* Player's chosen traveler, keyed by pose so sprite + height swap atomically without a stretched frame */}
           <div
+            key={traveler.pose}
             className="ows-room-traveler"
             aria-hidden="true"
             style={{
@@ -589,6 +593,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
                 src={travelerSrc}
                 alt=""
                 draggable={false}
+                decoding="sync"
                 style={traveler.facingRight ? undefined : { transform: 'scaleX(-1)' }}
               />
             </span>

@@ -122,12 +122,18 @@ export default function FindTheObjectGame({ mode, title = 'Find the Object', onC
   const onPointerDown = (e: ReactPointerEvent<SVGGElement>, item: PileItem) => {
     if (complete || item.found || e.button !== 0) return;
     e.preventDefault();
+    /* Targets aren't dragged: increment found counter & mark collected immediately on tap/press */
+    if (item.isTarget) {
+      reachBriefly(item.x, item.y);
+      collect(item.instanceId);
+      return;
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = toTray(e.clientX, e.clientY);
     pointer.current = {
       pointerId: e.pointerId,
       id: item.instanceId,
-      isTarget: item.isTarget,
+      isTarget: false,
       offX: item.x - p.x,
       offY: item.y - p.y,
       x0: e.clientX,

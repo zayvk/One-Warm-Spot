@@ -237,7 +237,7 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
         transition: reduceMotion ? undefined : `opacity ${ENTER_FADE_MS}ms ease`,
       }}
     >
-      {/* On extreme window shapes the painting stops short of an edge: a soft, dimmed copy fills behind it */}
+      {/* On extreme window shapes the painting stops short of an edge: a soft, matched copy fills behind it */}
       {showFill && (
         <img
           src={data.backdrop}
@@ -250,20 +250,30 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
             width: '112%',
             height: '112%',
             objectFit: 'cover',
-            filter: 'blur(22px) brightness(0.72)',
+            filter: 'blur(22px) brightness(0.86)',
           }}
         />
       )}
 
-      {/* The 1376×768 stage, cover-fitted but never cropping a hotspot — the painting and every spot share its coordinates */}
+      {/* The 1376×768 stage, cover-fitted but never cropping a hotspot — feathered softly into the fill on gaps */}
       <div
+        className={
+          showFill
+            ? stage.x > 0.5 || stage.x + stage.width < viewW - 0.5
+              ? stage.y > 0.5 || stage.y + stage.height < viewH - 0.5
+                ? 'ows-stage-feather-xy'
+                : 'ows-stage-feather-x'
+              : stage.y > 0.5 || stage.y + stage.height < viewH - 0.5
+                ? 'ows-stage-feather-y'
+                : undefined
+            : undefined
+        }
         style={{
           position: 'absolute',
           left: `${stage.x}px`,
           top: `${stage.y}px`,
           width: `${stage.width}px`,
           height: `${stage.height}px`,
-          boxShadow: showFill ? '0 0 40px rgba(20, 16, 12, 0.45)' : undefined,
         }}
       >
         <img

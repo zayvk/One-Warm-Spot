@@ -387,7 +387,7 @@ function drawEdgeFeatherCanvas(
   const img = g.createImageData(size, size);
   const d = img.data;
   const padX = 0.08;
-  const padY = 0.06;
+  const padY = 0.085;
   const smooth = (t: number) => {
     const c = Math.max(0, Math.min(1, t));
     return c * c * (3 - 2 * c);
@@ -412,9 +412,14 @@ function drawEdgeFeatherCanvas(
   g.putImageData(img, 0, 0);
 }
 
+const SOFT_FILL_W = 344;
+const SOFT_FILL_H = 192;
+const SOFT_FILL_PAD = 140;
+
 /**
- * Builds an edge-clamped blurred fill texture so `bgFill` seamlessly extends the sky and roof edges
- * without sampling transparent black outside the frame (avoids dark horizontal bands at top/bottom).
+ * Builds an edge-clamped blurred fill texture whose center matches the painted stage frame and whose
+ * outer padding extends top sky / bottom ground / side strips seamlessly so taller/wider viewports
+ * never show a mismatched horizon step behind `bgSprite`'s feathered borders.
  */
 function buildSoftEdgeFillTexture(texture: Texture): { texture: Texture; owned: boolean } {
   const src = texture.source?.resource as CanvasImageSource | undefined;
@@ -425,29 +430,32 @@ function buildSoftEdgeFillTexture(texture: Texture): { texture: Texture; owned: 
       (typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap));
   if (!canDraw) return { texture, owned: false };
 
-  const w = 344;
-  const h = 192;
-  const pad = 48;
+  const w = SOFT_FILL_W;
+  const h = SOFT_FILL_H;
+  const pad = SOFT_FILL_PAD;
+  const blurPad = 48;
   const tmp = document.createElement('canvas');
-  tmp.width = w + pad * 2;
-  tmp.height = h + pad * 2;
+  tmp.width = w + (pad + blurPad) * 2;
+  tmp.height = h + (pad + blurPad) * 2;
   const tg = tmp.getContext('2d');
   if (!tg) return { texture, owned: false };
 
-  tg.drawImage(src, pad, pad, w, h);
-  /* Clamp perimeter rows & columns outward so the blur kernel never samples transparent black */
-  tg.drawImage(tmp, pad, pad, w, 1, pad, 0, w, pad);
-  tg.drawImage(tmp, pad, pad + h - 1, w, 1, pad, pad + h, w, pad);
-  tg.drawImage(tmp, pad, 0, 1, h + pad * 2, 0, 0, pad, h + pad * 2);
-  tg.drawImage(tmp, pad + w - 1, 0, 1, h + pad * 2, pad + w, 0, pad, h + pad * 2);
+  const ox = pad + blurPad;
+  const oy = pad + blurPad;
+  tg.drawImage(src, ox, oy, w, h);
+  /* Clamp perimeter strips outward so extended borders match the painting's exact top/bottom/side edges */
+  tg.drawImage(tmp, ox, oy, w, 1, ox, 0, w, oy);
+  tg.drawImage(tmp, ox, oy + h - 1, w, 1, ox, oy + h, w, oy);
+  tg.drawImage(tmp, ox, 0, 1, tmp.height, 0, 0, ox, tmp.height);
+  tg.drawImage(tmp, ox + w - 1, 0, 1, tmp.height, ox + w, 0, ox, tmp.height);
 
   const out = document.createElement('canvas');
-  out.width = w;
-  out.height = h;
+  out.width = w + pad * 2;
+  out.height = h + pad * 2;
   const og = out.getContext('2d');
   if (!og) return { texture, owned: false };
   og.filter = 'blur(14px)';
-  og.drawImage(tmp, -pad, -pad);
+  og.drawImage(tmp, -blurPad, -blurPad);
   return { texture: Texture.from(out), owned: true };
 }
 
@@ -2608,8 +2616,21 @@ export class ShelterScene {
     if (this.bgFill) {
       const tex = this.bgFill.texture;
       this.bgFill.visible = hasGaps;
-      this.bgFill.scale.set(Math.max(W / (tex.width || 1), H / (tex.height || 1)) * 1.02);
-      this.bgFill.position.set(W / 2, H / 2);
+      if (this.bgFillOwnedTexture && tex === this.bgFillOwnedTexture) {
+        const totalW = SOFT_FILL_W + SOFT_FILL_PAD * 2;
+        const totalH = SOFT_FILL_H + SOFT_FILL_PAD * 2;
+        const needLeft = Math.max(0, this.stage.x);
+        const needRight = Math.max(0, W - (this.stage.x + SW));
+        const needTop = Math.max(0, this.stage.y);
+        const needBottom = Math.max(0, H - (this.stage.y + SH));
+        const scaleX = Math.max(SW / SOFT_FILL_W, needLeft / SOFT_FILL_PAD, needRight / SOFT_FILL_PAD, W / totalW);
+        const scaleY = Math.max(SH / SOFT_FILL_H, needTop / SOFT_FILL_PAD, needBottom / SOFT_FILL_PAD, H / totalH);
+        this.bgFill.scale.set(scaleX, scaleY);
+        this.bgFill.position.set(this.stage.x + SW / 2, this.stage.y + SH / 2);
+      } else {
+        this.bgFill.scale.set(Math.max(W / (tex.width || 1), H / (tex.height || 1)) * 1.02);
+        this.bgFill.position.set(W / 2, H / 2);
+      }
     }
     this.drawFallback();
 

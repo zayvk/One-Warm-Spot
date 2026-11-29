@@ -8,6 +8,7 @@ import {
   ROOMS,
   generateRoomLayout,
   getRoomProp,
+  isBackWallZone,
   resetRoomTravelerPose,
   roomBackLabel,
   roomEntryPoint,
@@ -476,7 +477,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
   return (
     <div
       ref={rootRef}
-      className={`ows-room ows-room--${dayPhase} ows-room--${weather}`}
+      className={`ows-room ows-room--${dayPhase} ows-room--${weather} ows-room--window-${room.windowSide}`}
       style={{
         opacity: leaving ? 0 : 1,
         transition: reduceMotion ? undefined : `opacity ${EXIT_FADE_MS}ms ease`,
@@ -517,14 +518,25 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
             const key = roomPropKey(doorId, p.propId);
             const isSearched = searchedProps.includes(key);
             const isFailed = !isSearched && failedPropsToday.includes(key);
+            const isBackWall = isBackWallZone(layout.roomType, p.zoneId);
+            const isHovered = hovered === p.propId;
             const w = roomPropWidth(def, p.scale);
+            const maskStyle: CSSProperties = {
+              maskImage: `url("${def.src}")`,
+              WebkitMaskImage: `url("${def.src}")`,
+              transform: p.flipX ? 'scaleX(-1)' : undefined,
+            };
             return (
               <button
                 key={glowing?.id === p.propId ? `${p.propId}-${glowing.key}` : p.propId}
                 type="button"
-                className={`ows-room-prop ${glowing?.id === p.propId ? 'ows-room-prop--glow' : ''} ${
-                  isSearched ? 'ows-room-prop--searched' : ''
-                } ${isFailed ? 'ows-room-prop--failed' : ''}`}
+                className={`ows-room-prop ${isBackWall ? 'ows-room-prop--backwall' : ''} ${
+                  p.flipX ? 'ows-room-prop--flipped' : ''
+                } ${isHovered ? 'ows-room-prop--hovered' : ''} ${
+                  glowing?.id === p.propId ? 'ows-room-prop--glow' : ''
+                } ${isSearched ? 'ows-room-prop--searched' : ''} ${
+                  isFailed ? 'ows-room-prop--failed' : ''
+                }`}
                 aria-label={isSearched ? `${def.label} (already searched)` : def.label}
                 style={{
                   left: `${(p.x - w / 2) * 100}%`,
@@ -555,8 +567,9 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
                   inspectProp(p, def);
                 }}
               >
-                <span className="ows-room-prop__shadow-ambient" aria-hidden="true" />
-                <span className="ows-room-prop__shadow-occlusion" aria-hidden="true" />
+                {isBackWall && <span className="ows-room-prop__shadow-wall" aria-hidden="true" />}
+                <span className="ows-room-prop__shadow-cast" aria-hidden="true" />
+                <span className="ows-room-prop__shadow-contact" aria-hidden="true" />
                 <span className="ows-room-prop__art">
                   <img
                     src={def.src}
@@ -564,6 +577,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
                     draggable={false}
                     style={p.flipX ? { transform: 'scaleX(-1)' } : undefined}
                   />
+                  <span className="ows-room-prop__lighting" aria-hidden="true" style={maskStyle} />
                 </span>
                 {isSearched && (
                   <span className="ows-room-prop__check" aria-hidden="true">
@@ -577,7 +591,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
           {/* Player's chosen traveler, keyed by pose so sprite + height swap atomically without a stretched frame */}
           <div
             key={traveler.pose}
-            className="ows-room-traveler"
+            className={`ows-room-traveler ${traveler.facingRight ? '' : 'ows-room-traveler--flipped'}`}
             aria-hidden="true"
             style={{
               left: `${traveler.x * 100}%`,
@@ -586,8 +600,8 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
               zIndex: Math.round(traveler.y * 1000),
             }}
           >
-            <span className="ows-room-traveler__shadow-ambient" />
-            <span className="ows-room-traveler__shadow-occlusion" />
+            <span className="ows-room-traveler__shadow-cast" />
+            <span className="ows-room-traveler__shadow-contact" />
             <span className="ows-room-traveler__art">
               <img
                 src={travelerSrc}
@@ -596,51 +610,59 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
                 decoding="sync"
                 style={traveler.facingRight ? undefined : { transform: 'scaleX(-1)' }}
               />
+              <span
+                className="ows-room-traveler__lighting"
+                style={{
+                  maskImage: `url("${travelerSrc}")`,
+                  WebkitMaskImage: `url("${travelerSrc}")`,
+                  transform: traveler.facingRight ? undefined : 'scaleX(-1)',
+                }}
+              />
             </span>
           </div>
         </div>
 
-        {/* Angled sunlit beams & dust drifting through the window light */}
-        <div className="ows-room-layer ows-room-layer--motes" style={layerStyle(PARALLAX.motes)} aria-hidden="true">
+        {/* Atmosphere over props & traveler: time-of-day wash, weather tint, angled sunbeams, dust motes & vignette */}
+        <div className="ows-room-atmosphere" aria-hidden="true">
+          <div className="ows-room-wash" />
+          <div className="ows-room-weather" />
           <div className={`ows-room-sunbeams ows-room-sunbeams--${room.windowSide}`}>
             <span className="ows-room-beam ows-room-beam--1" />
             <span className="ows-room-beam ows-room-beam--2" />
             <span className="ows-room-beam ows-room-beam--3" />
           </div>
-          <div
-            className="ows-room-light"
-            style={{
-              left: `${room.light.x * 100}%`,
-              top: `${room.light.y * 100}%`,
-              width: `${room.light.w * 100}%`,
-              height: `${room.light.h * 100}%`,
-            }}
-          >
-            {motes.map((m, i) => (
-              <span
-                key={i}
-                className="ows-room-mote"
-                style={
-                  {
-                    left: `${m.left}%`,
-                    top: `${m.top}%`,
-                    width: `${m.size}px`,
-                    height: `${m.size}px`,
-                    animationDelay: `${m.delay}s`,
-                    animationDuration: `${m.duration}s`,
-                    '--mote-dx': `${m.driftX}px`,
-                    '--mote-dy': `${m.driftY}px`,
-                  } as CSSProperties
-                }
-              />
-            ))}
+          <div className="ows-room-layer ows-room-layer--motes" style={layerStyle(PARALLAX.motes)}>
+            <div
+              className="ows-room-light"
+              style={{
+                left: `${room.light.x * 100}%`,
+                top: `${room.light.y * 100}%`,
+                width: `${room.light.w * 100}%`,
+                height: `${room.light.h * 100}%`,
+              }}
+            >
+              {motes.map((m, i) => (
+                <span
+                  key={i}
+                  className="ows-room-mote"
+                  style={
+                    {
+                      left: `${m.left}%`,
+                      top: `${m.top}%`,
+                      width: `${m.size}px`,
+                      height: `${m.size}px`,
+                      animationDelay: `${m.delay}s`,
+                      animationDuration: `${m.duration}s`,
+                      '--mote-dx': `${m.driftX}px`,
+                      '--mote-dy': `${m.driftY}px`,
+                    } as CSSProperties
+                  }
+                />
+              ))}
+            </div>
           </div>
+          <div className="ows-room-vignette" />
         </div>
-
-        {/* Time of day & weather light, then a warm edge vignette */}
-        <div className="ows-room-wash" aria-hidden="true" />
-        <div className="ows-room-weather" aria-hidden="true" />
-        <div className="ows-room-vignette" aria-hidden="true" />
 
         {hoveredPlaced && hoveredDef && (
           <div className="ows-room-layer ows-room-layer--labels" style={layerStyle(PARALLAX.props)} aria-hidden="true">

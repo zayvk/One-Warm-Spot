@@ -351,6 +351,21 @@ export function getRoomProp(roomType: RoomType, propId: string): RoomPropDef | u
   return ROOMS[roomType].props.find((p) => p.id === propId);
 }
 
+/** Look up an anchor zone definition inside a room type */
+export function getRoomZone(roomType: RoomType, zoneId: string): AnchorZone | undefined {
+  return ROOMS[roomType].zones.find((z) => z.id === zoneId);
+}
+
+/** Whether a placed prop's zone sits directly against the room's back plaster wall */
+export function isBackWallZone(roomType: RoomType, zoneId: string): boolean {
+  return getRoomZone(roomType, zoneId)?.type === 'back-wall';
+}
+
+/** Horizontal direction (`+1` right, `-1` left) shadows cast away from the room's window */
+export function roomShadowCastSign(windowSide: RoomDef['windowSide']): 1 | -1 {
+  return windowSide === 'left' ? 1 : -1;
+}
+
 /** Rendered width of a prop as a fraction of the stage width */
 export function roomPropWidth(def: Pick<RoomPropDef, 'aspect'>, scale: number): number {
   return (scale * def.aspect * ROOM_ART_H) / ROOM_ART_W;

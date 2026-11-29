@@ -22,12 +22,15 @@ import {
   ROOM_TYPES,
   generateRoomLayout,
   getRoomProp,
+  getRoomZone,
+  isBackWallZone,
   parseRoomLayout,
   resetRoomTravelerPose,
   roomBackLabel,
   roomEntryPoint,
   roomPropWidth,
   roomSafeArea,
+  roomShadowCastSign,
   roomStandTarget,
   roomTravelerScale,
   type GeneratedRoomLayout,
@@ -444,5 +447,27 @@ describe('room prop persistence and overnight resets', () => {
     expect(windy.state.roomLayouts).toEqual({});
     expect(windy.state.searchedRoomProps).toEqual([]);
     expect(windy.state.failedRoomPropsToday).toEqual([]);
+  });
+});
+
+describe('room grounding & window lighting helpers', () => {
+  it('identifies back-wall anchor zones for wall-contact occlusion across all room types', () => {
+    for (const type of ROOM_TYPES) {
+      expect(getRoomZone(type, 'back-left')?.type).toBe('back-wall');
+      expect(isBackWallZone(type, 'back-left')).toBe(true);
+      expect(isBackWallZone(type, 'back-center')).toBe(true);
+      expect(isBackWallZone(type, 'back-right')).toBe(true);
+      expect(isBackWallZone(type, 'left-mid')).toBe(false);
+      expect(isBackWallZone(type, 'center-floor')).toBe(false);
+      expect(isBackWallZone(type, 'front-right')).toBe(false);
+      expect(isBackWallZone(type, 'missing-zone')).toBe(false);
+    }
+  });
+
+  it('casts directional room shadows away from each shell’s window side', () => {
+    expect(roomShadowCastSign(ROOMS.bedroom.windowSide)).toBe(1);
+    expect(roomShadowCastSign(ROOMS.living.windowSide)).toBe(1);
+    expect(roomShadowCastSign(ROOMS.study.windowSide)).toBe(1);
+    expect(roomShadowCastSign(ROOMS.kitchen.windowSide)).toBe(-1);
   });
 });

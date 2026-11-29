@@ -3684,6 +3684,24 @@ button:disabled {
   animation: owsFadeOpacity 320ms ease;
 }
 
+.ows-room--window-left {
+  --lit-dir: to right;
+}
+
+.ows-room--window-right {
+  --lit-dir: to left;
+}
+
+.ows-room--window-left .ows-room-prop--flipped,
+.ows-room--window-left .ows-room-traveler--flipped {
+  --lit-dir: to left;
+}
+
+.ows-room--window-right .ows-room-prop--flipped,
+.ows-room--window-right .ows-room-traveler--flipped {
+  --lit-dir: to right;
+}
+
 .ows-room-fill {
   position: absolute;
   inset: -6%;
@@ -3717,6 +3735,8 @@ button:disabled {
 
 .ows-room-stage {
   position: absolute;
+  z-index: 1;
+  isolation: isolate;
   overflow: hidden;
   opacity: 0;
   transition: opacity 360ms ease;
@@ -3762,7 +3782,8 @@ button:disabled {
   position: absolute;
   inset: 0;
   display: block;
-  transition: transform 200ms ease, filter 200ms ease;
+  isolation: isolate;
+  transition: transform 200ms ease, filter 200ms ease, opacity 200ms ease;
 }
 
 .ows-room-prop__art img {
@@ -3771,86 +3792,244 @@ button:disabled {
   height: 100%;
   pointer-events: none;
   user-select: none;
-  transition: filter 900ms ease;
+  transition: filter 220ms ease;
 }
 
-/* Harmonize painted furniture with the room's daylight / dusk / night & rain atmosphere */
+.ows-room-prop__lighting,
+.ows-room-traveler__lighting {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: soft-light;
+  mask-size: 100% 100%;
+  -webkit-mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-position: center;
+  transition: opacity 220ms ease;
+}
+
+.ows-room-traveler__lighting {
+  transition: none;
+}
+
+/* Soften resting prop contrast & saturation so props match the gouache walls, synced to day/dusk/night/rain */
 .ows-room--day .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(56, 38, 22, 0.16)) brightness(0.99) saturate(0.98);
+  filter: drop-shadow(0 1px 0 rgba(56, 38, 22, 0.14)) contrast(0.92) saturate(0.90) brightness(0.95);
 }
 
 .ows-room--dusk .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(48, 26, 12, 0.24)) sepia(0.14) saturate(1.06) brightness(0.92);
+  filter: drop-shadow(0 1px 0 rgba(48, 26, 12, 0.22)) contrast(0.92) sepia(0.14) saturate(0.95) brightness(0.89);
 }
 
 .ows-room--night .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.4)) brightness(0.76) saturate(0.84) hue-rotate(-8deg);
+  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.38)) contrast(0.90) saturate(0.78) brightness(0.74) hue-rotate(-8deg);
 }
 
-.ows-room--rain .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(36, 40, 44, 0.2)) brightness(0.93) saturate(0.88);
+.ows-room--rain.ows-room--day .ows-room-prop__art img {
+  filter: drop-shadow(0 1px 0 rgba(36, 40, 44, 0.18)) contrast(0.90) saturate(0.82) brightness(0.90);
+}
+
+.ows-room--rain.ows-room--dusk .ows-room-prop__art img {
+  filter: drop-shadow(0 1px 0 rgba(38, 28, 20, 0.22)) contrast(0.90) sepia(0.11) saturate(0.86) brightness(0.85);
 }
 
 .ows-room--rain.ows-room--night .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.4)) brightness(0.72) saturate(0.78) hue-rotate(-8deg);
+  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.38)) contrast(0.88) saturate(0.74) brightness(0.70) hue-rotate(-8deg);
 }
 
-/* Two-layer grounded floor contact shadow under furniture bases & legs */
-.ows-room-prop__shadow-ambient,
-.ows-room-prop__shadow-occlusion {
+/* Directional warm-to-cool side lighting + subtle silhouette shading facing away from the window */
+.ows-room--day .ows-room-prop__lighting,
+.ows-room--day .ows-room-traveler__lighting {
+  background:
+    linear-gradient(var(--lit-dir, to right), rgba(255, 224, 166, 0.28) 0%, rgba(128, 128, 128, 0) 44%, rgba(44, 52, 74, 0.34) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 58%, rgba(38, 28, 20, 0.24) 100%);
+}
+
+.ows-room--dusk .ows-room-prop__lighting,
+.ows-room--dusk .ows-room-traveler__lighting {
+  background:
+    linear-gradient(var(--lit-dir, to right), rgba(255, 182, 112, 0.32) 0%, rgba(128, 128, 128, 0) 44%, rgba(38, 28, 48, 0.38) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 58%, rgba(34, 22, 16, 0.26) 100%);
+}
+
+.ows-room--night .ows-room-prop__lighting,
+.ows-room--night .ows-room-traveler__lighting {
+  background:
+    linear-gradient(var(--lit-dir, to right), rgba(178, 204, 255, 0.18) 0%, rgba(128, 128, 128, 0) 44%, rgba(18, 22, 42, 0.44) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 56%, rgba(16, 20, 38, 0.3) 100%);
+}
+
+.ows-room--rain.ows-room--day .ows-room-prop__lighting,
+.ows-room--rain.ows-room--day .ows-room-traveler__lighting {
+  background:
+    linear-gradient(var(--lit-dir, to right), rgba(216, 226, 236, 0.16) 0%, rgba(128, 128, 128, 0) 45%, rgba(40, 46, 58, 0.28) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 58%, rgba(34, 38, 46, 0.22) 100%);
+}
+
+.ows-room--rain.ows-room--dusk .ows-room-prop__lighting,
+.ows-room--rain.ows-room--dusk .ows-room-traveler__lighting {
+  background:
+    linear-gradient(var(--lit-dir, to right), rgba(228, 178, 134, 0.22) 0%, rgba(128, 128, 128, 0) 45%, rgba(34, 30, 44, 0.34) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 58%, rgba(30, 24, 22, 0.24) 100%);
+}
+
+.ows-room--rain.ows-room--night .ows-room-prop__lighting,
+.ows-room--rain.ows-room--night .ows-room-traveler__lighting {
+  background:
+    linear-gradient(var(--lit-dir, to right), rgba(156, 178, 220, 0.14) 0%, rgba(128, 128, 128, 0) 45%, rgba(16, 20, 38, 0.42) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 56%, rgba(16, 20, 38, 0.3) 100%);
+}
+
+/* Three-part grounding: wall-contact occlusion (back wall) + window-directional floor cast + tight base contact line */
+.ows-room-prop__shadow-wall,
+.ows-room-prop__shadow-cast,
+.ows-room-prop__shadow-contact {
   position: absolute;
-  bottom: 0;
-  border-radius: 50%;
   pointer-events: none;
   transition: transform 200ms ease, opacity 200ms ease;
 }
 
-.ows-room-prop__shadow-ambient {
-  left: -4%;
-  right: -4%;
-  height: clamp(16px, 22%, 42px);
-  transform: translateY(14%);
-  filter: blur(12px);
+.ows-room-prop__shadow-wall {
+  left: -6%;
+  right: -6%;
+  top: 5%;
+  bottom: 1%;
+  border-radius: 18%;
+  filter: blur(11px);
+  background: radial-gradient(
+    ellipse at 50% 56%,
+    rgba(32, 18, 8, 0.44) 0%,
+    rgba(32, 18, 8, 0.22) 56%,
+    rgba(32, 18, 8, 0) 84%
+  );
+}
+
+.ows-room--window-left .ows-room-prop__shadow-wall {
+  transform: translateX(4%);
+}
+
+.ows-room--window-right .ows-room-prop__shadow-wall {
+  transform: translateX(-4%);
+}
+
+.ows-room-prop__shadow-cast {
+  left: -2%;
+  right: -2%;
+  top: calc(100% - 7px);
+  height: clamp(14px, 11%, 28px);
+  border-radius: 50%;
+  transform-origin: 50% 0%;
+  filter: blur(8px);
+  background: radial-gradient(
+    ellipse at 50% 34%,
+    rgba(34, 20, 9, 0.44) 0%,
+    rgba(34, 20, 9, 0.22) 55%,
+    rgba(34, 20, 9, 0) 100%
+  );
+}
+
+.ows-room--window-left .ows-room-prop__shadow-cast {
+  transform: translateX(10%) skewX(38deg) scaleX(1.12);
+}
+
+.ows-room--window-right .ows-room-prop__shadow-cast {
+  transform: translateX(-10%) skewX(-38deg) scaleX(1.12);
+}
+
+.ows-room--night .ows-room-prop__shadow-cast {
+  opacity: 0.48;
+}
+
+.ows-room--rain .ows-room-prop__shadow-cast {
+  opacity: 0.62;
+}
+
+.ows-room--rain.ows-room--night .ows-room-prop__shadow-cast {
+  opacity: 0.38;
+}
+
+.ows-room-prop__shadow-contact {
+  left: 5%;
+  right: 5%;
+  bottom: 0;
+  height: clamp(4px, 2.8%, 9px);
+  border-radius: 50%;
+  transform: translateY(34%);
+  filter: blur(2px);
   background: radial-gradient(
     ellipse at 50% 50%,
-    rgba(36, 22, 10, 0.56) 0%,
-    rgba(36, 22, 10, 0.22) 58%,
-    rgba(36, 22, 10, 0) 100%
+    rgba(22, 12, 5, 0.88) 0%,
+    rgba(28, 16, 7, 0.56) 54%,
+    rgba(28, 16, 7, 0) 100%
   );
 }
 
-.ows-room-prop__shadow-occlusion {
-  left: 4%;
-  right: 4%;
-  height: clamp(8px, 14%, 24px);
-  transform: translateY(16%);
-  filter: blur(3px);
-  background: radial-gradient(
-    ellipse at 50% 55%,
-    rgba(26, 14, 5, 0.82) 0%,
-    rgba(26, 14, 5, 0.44) 55%,
-    rgba(26, 14, 5, 0) 100%
-  );
-}
-
+/* Smoothly restore full clarity, warm glow & lift on hover / keyboard focus / touch preview */
 .ows-room-prop:hover .ows-room-prop__art,
-.ows-room-prop:focus-visible .ows-room-prop__art {
+.ows-room-prop:focus-visible .ows-room-prop__art,
+.ows-room-prop--hovered .ows-room-prop__art {
   transform: translateY(-2px);
   filter: drop-shadow(0 0 6px rgba(255, 214, 140, 0.85)) drop-shadow(0 0 14px rgba(255, 196, 110, 0.45)) brightness(1.06);
 }
 
-.ows-room-prop:hover .ows-room-prop__shadow-ambient,
-.ows-room-prop:focus-visible .ows-room-prop__shadow-ambient,
-.ows-room-prop:hover .ows-room-prop__shadow-occlusion,
-.ows-room-prop:focus-visible .ows-room-prop__shadow-occlusion {
-  opacity: 0.78;
+.ows-room--day .ows-room-prop:hover .ows-room-prop__art img,
+.ows-room--day .ows-room-prop:focus-visible .ows-room-prop__art img,
+.ows-room--day .ows-room-prop--hovered .ows-room-prop__art img {
+  filter: drop-shadow(0 1px 0 rgba(56, 38, 22, 0.16)) contrast(1) saturate(1) brightness(1);
 }
 
-.ows-room-prop--searched .ows-room-prop__art img {
+.ows-room--dusk .ows-room-prop:hover .ows-room-prop__art img,
+.ows-room--dusk .ows-room-prop:focus-visible .ows-room-prop__art img,
+.ows-room--dusk .ows-room-prop--hovered .ows-room-prop__art img {
+  filter: drop-shadow(0 1px 0 rgba(48, 26, 12, 0.24)) contrast(1) sepia(0.08) saturate(1.02) brightness(0.98);
+}
+
+.ows-room--night .ows-room-prop:hover .ows-room-prop__art img,
+.ows-room--night .ows-room-prop:focus-visible .ows-room-prop__art img,
+.ows-room--night .ows-room-prop--hovered .ows-room-prop__art img {
+  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.36)) contrast(1) saturate(0.92) brightness(0.86) hue-rotate(-6deg);
+}
+
+.ows-room--rain.ows-room--day .ows-room-prop:hover .ows-room-prop__art img,
+.ows-room--rain.ows-room--day .ows-room-prop:focus-visible .ows-room-prop__art img,
+.ows-room--rain.ows-room--day .ows-room-prop--hovered .ows-room-prop__art img {
+  filter: drop-shadow(0 1px 0 rgba(36, 40, 44, 0.18)) contrast(1) saturate(0.94) brightness(0.98);
+}
+
+.ows-room--rain.ows-room--dusk .ows-room-prop:hover .ows-room-prop__art img,
+.ows-room--rain.ows-room--dusk .ows-room-prop:focus-visible .ows-room-prop__art img,
+.ows-room--rain.ows-room--dusk .ows-room-prop--hovered .ows-room-prop__art img {
+  filter: drop-shadow(0 1px 0 rgba(38, 28, 20, 0.22)) contrast(1) sepia(0.06) saturate(0.95) brightness(0.94);
+}
+
+.ows-room--rain.ows-room--night .ows-room-prop:hover .ows-room-prop__art img,
+.ows-room--rain.ows-room--night .ows-room-prop:focus-visible .ows-room-prop__art img,
+.ows-room--rain.ows-room--night .ows-room-prop--hovered .ows-room-prop__art img {
+  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.36)) contrast(1) saturate(0.88) brightness(0.82) hue-rotate(-6deg);
+}
+
+.ows-room-prop:hover .ows-room-prop__lighting,
+.ows-room-prop:focus-visible .ows-room-prop__lighting,
+.ows-room-prop--hovered .ows-room-prop__lighting {
+  opacity: 0.45;
+}
+
+.ows-room-prop:hover .ows-room-prop__shadow-wall,
+.ows-room-prop:focus-visible .ows-room-prop__shadow-wall,
+.ows-room-prop--hovered .ows-room-prop__shadow-wall,
+.ows-room-prop:hover .ows-room-prop__shadow-contact,
+.ows-room-prop:focus-visible .ows-room-prop__shadow-contact,
+.ows-room-prop--hovered .ows-room-prop__shadow-contact {
+  opacity: 0.74;
+}
+
+.ows-room-prop--searched .ows-room-prop__art {
   opacity: 0.88;
 }
 
-.ows-room-prop--failed .ows-room-prop__art img {
+.ows-room-prop--failed .ows-room-prop__art {
   opacity: 0.72;
 }
 
@@ -3874,7 +4053,7 @@ button:disabled {
   opacity: 0.78;
 }
 
-/* Traveler inside apartment rooms: bottom-centered at floor (x, y) with dual-layer contact shadow */
+/* Traveler inside apartment rooms: bottom-centered at floor (x, y) with directional cast + tight contact shadow */
 .ows-room-traveler {
   position: absolute;
   transform: translateX(-50%);
@@ -3887,6 +4066,7 @@ button:disabled {
   position: relative;
   display: block;
   height: 100%;
+  isolation: isolate;
   transition: none;
 }
 
@@ -3902,58 +4082,79 @@ button:disabled {
 }
 
 .ows-room--day .ows-room-traveler__art img {
-  filter: drop-shadow(0 1px 0 rgba(56, 38, 22, 0.18)) brightness(0.99);
+  filter: drop-shadow(0 1px 0 rgba(56, 38, 22, 0.16)) contrast(0.93) saturate(0.92) brightness(0.96);
 }
 
 .ows-room--dusk .ows-room-traveler__art img {
-  filter: drop-shadow(0 1px 0 rgba(48, 26, 12, 0.26)) sepia(0.14) saturate(1.06) brightness(0.92);
+  filter: drop-shadow(0 1px 0 rgba(48, 26, 12, 0.24)) contrast(0.92) sepia(0.14) saturate(0.96) brightness(0.90);
 }
 
 .ows-room--night .ows-room-traveler__art img {
-  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.42)) brightness(0.76) saturate(0.84) hue-rotate(-8deg);
+  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.4)) contrast(0.90) saturate(0.78) brightness(0.75) hue-rotate(-8deg);
 }
 
-.ows-room--rain .ows-room-traveler__art img {
-  filter: drop-shadow(0 1px 0 rgba(36, 40, 44, 0.2)) brightness(0.93) saturate(0.88);
+.ows-room--rain.ows-room--day .ows-room-traveler__art img {
+  filter: drop-shadow(0 1px 0 rgba(36, 40, 44, 0.18)) contrast(0.90) saturate(0.84) brightness(0.91);
+}
+
+.ows-room--rain.ows-room--dusk .ows-room-traveler__art img {
+  filter: drop-shadow(0 1px 0 rgba(38, 28, 20, 0.24)) contrast(0.90) sepia(0.11) saturate(0.86) brightness(0.86);
 }
 
 .ows-room--rain.ows-room--night .ows-room-traveler__art img {
-  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.42)) brightness(0.72) saturate(0.78) hue-rotate(-8deg);
+  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.4)) contrast(0.88) saturate(0.74) brightness(0.71) hue-rotate(-8deg);
 }
 
-.ows-room-traveler__shadow-ambient,
-.ows-room-traveler__shadow-occlusion {
+.ows-room-traveler__shadow-cast,
+.ows-room-traveler__shadow-contact {
   position: absolute;
-  left: -12%;
-  right: -12%;
   bottom: 0;
   border-radius: 50%;
   pointer-events: none;
 }
 
-.ows-room-traveler__shadow-ambient {
-  height: clamp(12px, 14%, 28px);
-  transform: translateY(28%);
-  filter: blur(10px);
+.ows-room-traveler__shadow-cast {
+  left: -14%;
+  right: -14%;
+  top: calc(100% - 5px);
+  height: clamp(10px, 9%, 20px);
+  transform-origin: 50% 0%;
+  filter: blur(7px);
   background: radial-gradient(
-    ellipse at 50% 50%,
-    rgba(36, 22, 10, 0.56) 0%,
-    rgba(36, 22, 10, 0.22) 58%,
-    rgba(36, 22, 10, 0) 100%
+    ellipse at 50% 35%,
+    rgba(34, 20, 9, 0.42) 0%,
+    rgba(34, 20, 9, 0.2) 56%,
+    rgba(34, 20, 9, 0) 100%
   );
 }
 
-.ows-room-traveler__shadow-occlusion {
+.ows-room--window-left .ows-room-traveler__shadow-cast {
+  transform: translateX(12%) skewX(36deg);
+}
+
+.ows-room--window-right .ows-room-traveler__shadow-cast {
+  transform: translateX(-12%) skewX(-36deg);
+}
+
+.ows-room--night .ows-room-traveler__shadow-cast {
+  opacity: 0.48;
+}
+
+.ows-room--rain .ows-room-traveler__shadow-cast {
+  opacity: 0.62;
+}
+
+.ows-room-traveler__shadow-contact {
   left: 6%;
   right: 6%;
-  height: clamp(6px, 8%, 16px);
-  transform: translateY(22%);
-  filter: blur(3px);
+  height: clamp(4px, 3%, 8px);
+  transform: translateY(34%);
+  filter: blur(2px);
   background: radial-gradient(
-    ellipse at 50% 55%,
-    rgba(26, 14, 5, 0.8) 0%,
-    rgba(26, 14, 5, 0.4) 55%,
-    rgba(26, 14, 5, 0) 100%
+    ellipse at 50% 50%,
+    rgba(22, 12, 5, 0.86) 0%,
+    rgba(28, 16, 7, 0.52) 55%,
+    rgba(28, 16, 7, 0) 100%
   );
 }
 
@@ -3970,82 +4171,145 @@ button:disabled {
   }
 }
 
-/* Dust drifting through angled window sunbeams */
-.ows-room-layer--motes {
-  z-index: 2;
+/* Atmosphere wrapper over props & traveler: no z-index/transform/opacity so child blend modes composite with the scene */
+.ows-room-atmosphere {
+  position: absolute;
+  inset: 0;
   pointer-events: none;
 }
 
+/* Dust drifting through angled window sunbeams (sunbeams sit in stage stacking context above props & washes) */
 .ows-room-sunbeams {
   position: absolute;
   inset: 0;
-  overflow: hidden;
   pointer-events: none;
-  transition: opacity 900ms ease;
 }
 
 .ows-room-beam {
   position: absolute;
   top: -12%;
+  z-index: 4;
   width: 34%;
   height: 118%;
-  opacity: 0.24;
+  pointer-events: none;
+  filter: blur(9px);
+  mix-blend-mode: screen;
   background: linear-gradient(
     180deg,
-    rgba(255, 232, 178, 0.52) 0%,
-    rgba(255, 218, 152, 0.22) 55%,
+    rgba(255, 232, 178, 0.16) 0%,
+    rgba(255, 218, 152, 0.08) 55%,
     rgba(255, 214, 144, 0) 100%
   );
-  filter: blur(8px);
-  mix-blend-mode: screen;
   animation: owsSunbeamBreathe 9s ease-in-out infinite alternate;
+  transition: background 900ms ease;
 }
 
 .ows-room-sunbeams--left .ows-room-beam {
-  transform: skewX(24deg);
+  transform: translate3d(calc(var(--room-px, 0) * -10px), calc(var(--room-py, 0) * -4px), 0) skewX(24deg);
   transform-origin: top left;
 }
 .ows-room-sunbeams--left .ows-room-beam--1 { left: 10%; width: 22%; animation-delay: 0s; }
-.ows-room-sunbeams--left .ows-room-beam--2 { left: 26%; width: 18%; animation-delay: -3s; opacity: 0.18; }
-.ows-room-sunbeams--left .ows-room-beam--3 { left: 40%; width: 14%; animation-delay: -6s; opacity: 0.12; }
+.ows-room-sunbeams--left .ows-room-beam--2 { left: 26%; width: 18%; animation-delay: -3s; }
+.ows-room-sunbeams--left .ows-room-beam--3 { left: 40%; width: 14%; animation-delay: -6s; mix-blend-mode: soft-light; }
 
 .ows-room-sunbeams--right .ows-room-beam {
-  transform: skewX(-24deg);
+  transform: translate3d(calc(var(--room-px, 0) * -10px), calc(var(--room-py, 0) * -4px), 0) skewX(-24deg);
   transform-origin: top right;
 }
 .ows-room-sunbeams--right .ows-room-beam--1 { right: 10%; width: 22%; animation-delay: 0s; }
-.ows-room-sunbeams--right .ows-room-beam--2 { right: 26%; width: 18%; animation-delay: -3s; opacity: 0.18; }
-.ows-room-sunbeams--right .ows-room-beam--3 { right: 40%; width: 14%; animation-delay: -6s; opacity: 0.12; }
+.ows-room-sunbeams--right .ows-room-beam--2 { right: 26%; width: 18%; animation-delay: -3s; }
+.ows-room-sunbeams--right .ows-room-beam--3 { right: 40%; width: 14%; animation-delay: -6s; mix-blend-mode: soft-light; }
+
+.ows-room-beam--2 {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 230, 174, 0.12) 0%,
+    rgba(255, 216, 148, 0.06) 55%,
+    rgba(255, 214, 144, 0) 100%
+  );
+}
+
+.ows-room-beam--3 {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 224, 160, 0.24) 0%,
+    rgba(255, 214, 144, 0.11) 55%,
+    rgba(255, 214, 144, 0) 100%
+  );
+}
 
 @keyframes owsSunbeamBreathe {
-  from { opacity: 0.16; }
-  to { opacity: 0.26; }
+  from { opacity: 0.72; }
+  to { opacity: 1; }
 }
 
 .ows-room--dusk .ows-room-beam {
   background: linear-gradient(
     180deg,
-    rgba(255, 192, 122, 0.48) 0%,
-    rgba(244, 156, 94, 0.2) 55%,
+    rgba(255, 192, 122, 0.16) 0%,
+    rgba(244, 156, 94, 0.07) 55%,
     rgba(244, 156, 94, 0) 100%
   );
 }
 
-.ows-room--night .ows-room-sunbeams {
-  opacity: 0.24;
+.ows-room--dusk .ows-room-beam--2 {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 186, 118, 0.12) 0%,
+    rgba(244, 156, 94, 0.05) 55%,
+    rgba(244, 156, 94, 0) 100%
+  );
+}
+
+.ows-room--dusk .ows-room-beam--3 {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 184, 110, 0.22) 0%,
+    rgba(244, 156, 94, 0.09) 55%,
+    rgba(244, 156, 94, 0) 100%
+  );
 }
 
 .ows-room--night .ows-room-beam {
   background: linear-gradient(
     180deg,
-    rgba(198, 218, 255, 0.36) 0%,
-    rgba(164, 190, 240, 0.12) 55%,
+    rgba(198, 218, 255, 0.09) 0%,
+    rgba(164, 190, 240, 0.04) 55%,
     rgba(164, 190, 240, 0) 100%
   );
 }
 
-.ows-room--rain .ows-room-sunbeams {
-  opacity: 0.35;
+.ows-room--night .ows-room-beam--3 {
+  background: linear-gradient(
+    180deg,
+    rgba(190, 214, 255, 0.14) 0%,
+    rgba(164, 190, 240, 0.06) 55%,
+    rgba(164, 190, 240, 0) 100%
+  );
+}
+
+.ows-room--rain .ows-room-beam {
+  background: linear-gradient(
+    180deg,
+    rgba(218, 228, 240, 0.08) 0%,
+    rgba(196, 210, 224, 0.03) 55%,
+    rgba(196, 210, 224, 0) 100%
+  );
+}
+
+.ows-room--rain.ows-room--night .ows-room-beam {
+  background: linear-gradient(
+    180deg,
+    rgba(176, 198, 238, 0.05) 0%,
+    rgba(150, 176, 220, 0.02) 55%,
+    rgba(150, 176, 220, 0) 100%
+  );
+}
+
+.ows-room-layer--motes {
+  z-index: 4;
+  mix-blend-mode: screen;
+  pointer-events: none;
 }
 
 .ows-room-light {
@@ -4085,14 +4349,14 @@ button:disabled {
 }
 
 .ows-room--night .ows-room-layer--motes {
-  opacity: 0.3;
+  opacity: 0.34;
 }
 
 .ows-room--rain .ows-room-layer--motes {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
-/* Time-of-day light, then the weather's tint, then a warm edge vignette */
+/* Time-of-day light, then the weather's tint, then a multiply warm edge vignette */
 .ows-room-wash,
 .ows-room-weather,
 .ows-room-vignette {
@@ -4103,11 +4367,16 @@ button:disabled {
 }
 
 .ows-room-wash {
-  z-index: 3;
+  z-index: 2;
 }
 
-.ows-room--day .ows-room-wash {
-  background: radial-gradient(ellipse at 30% 35%, rgba(255, 214, 140, 0.32), rgba(255, 214, 140, 0.08) 70%);
+.ows-room--day.ows-room--window-left .ows-room-wash {
+  background: radial-gradient(ellipse at 24% 34%, rgba(255, 214, 140, 0.32), rgba(255, 214, 140, 0.08) 70%);
+  mix-blend-mode: soft-light;
+}
+
+.ows-room--day.ows-room--window-right .ows-room-wash {
+  background: radial-gradient(ellipse at 76% 34%, rgba(255, 214, 140, 0.32), rgba(255, 214, 140, 0.08) 70%);
   mix-blend-mode: soft-light;
 }
 
@@ -4122,7 +4391,7 @@ button:disabled {
 }
 
 .ows-room-weather {
-  z-index: 4;
+  z-index: 3;
 }
 
 .ows-room--rain .ows-room-weather {
@@ -4141,7 +4410,12 @@ button:disabled {
 
 .ows-room-vignette {
   z-index: 5;
-  background: radial-gradient(ellipse at 50% 46%, rgba(40, 24, 10, 0) 52%, rgba(40, 24, 10, 0.46) 100%);
+  mix-blend-mode: multiply;
+  background: radial-gradient(ellipse at 50% 46%, rgba(56, 36, 18, 0) 50%, rgba(52, 32, 16, 0.44) 100%);
+}
+
+.ows-room--night .ows-room-vignette {
+  background: radial-gradient(ellipse at 50% 46%, rgba(28, 32, 56, 0) 48%, rgba(22, 26, 48, 0.54) 100%);
 }
 
 /* The hovered prop's name tag floats above the light wash */
@@ -4269,12 +4543,16 @@ button:disabled {
 [data-reduce-motion='true'] .ows-room-layer,
 [data-reduce-motion='true'] .ows-room-prop__art,
 [data-reduce-motion='true'] .ows-room-prop__art img,
+[data-reduce-motion='true'] .ows-room-prop__lighting,
 [data-reduce-motion='true'] .ows-room-traveler__art img,
-[data-reduce-motion='true'] .ows-room-prop__shadow-ambient,
-[data-reduce-motion='true'] .ows-room-prop__shadow-occlusion,
-[data-reduce-motion='true'] .ows-room-sunbeams,
+[data-reduce-motion='true'] .ows-room-traveler__lighting,
+[data-reduce-motion='true'] .ows-room-prop__shadow-wall,
+[data-reduce-motion='true'] .ows-room-prop__shadow-cast,
+[data-reduce-motion='true'] .ows-room-prop__shadow-contact,
+[data-reduce-motion='true'] .ows-room-beam,
 [data-reduce-motion='true'] .ows-room-wash,
-[data-reduce-motion='true'] .ows-room-weather {
+[data-reduce-motion='true'] .ows-room-weather,
+[data-reduce-motion='true'] .ows-room-vignette {
   transition: none;
 }
 
@@ -4283,8 +4561,21 @@ button:disabled {
   animation: none;
 }
 
+[data-reduce-motion='true'] .ows-room-beam {
+  opacity: 0.85;
+}
+
+[data-reduce-motion='true'] .ows-room-sunbeams--left .ows-room-beam {
+  transform: skewX(24deg);
+}
+
+[data-reduce-motion='true'] .ows-room-sunbeams--right .ows-room-beam {
+  transform: skewX(-24deg);
+}
+
 [data-reduce-motion='true'] .ows-room-prop:hover .ows-room-prop__art,
-[data-reduce-motion='true'] .ows-room-prop:focus-visible .ows-room-prop__art {
+[data-reduce-motion='true'] .ows-room-prop:focus-visible .ows-room-prop__art,
+[data-reduce-motion='true'] .ows-room-prop--hovered .ows-room-prop__art {
   transform: none;
 }
 

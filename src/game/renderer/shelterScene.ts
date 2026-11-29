@@ -2,6 +2,7 @@ import {
   Application,
   Assets,
   Circle,
+  ColorMatrixFilter,
   Container,
   Graphics,
   Rectangle,
@@ -529,6 +530,7 @@ export class ShelterScene {
   private readonly scrWash: Sprite;
   private readonly sunGlow: Sprite;
   private readonly warmth: Sprite;
+  private readonly propHarmonyFilter: ColorMatrixFilter;
 
   /* Y-sorted world layer (props + traveler share this container) */
   private readonly worldLayer = new Container();
@@ -537,6 +539,7 @@ export class ShelterScene {
   private readonly travelerNode = new Container();
   private travelerSprite: Sprite | null = null;
   private travelerShadow: Graphics;
+  private travelerCrossfading = false;
   private currentPose: TravelerPose = 'idle';
   /* Walk-cycle textures for the current traveler (empty until loaded) */
   private walkFrames: Texture[] = [];
@@ -669,6 +672,16 @@ export class ShelterScene {
     this.warmth.tint = 0xffb060;
     this.warmth.eventMode = 'none';
 
+    /* Subtle gouache contrast/saturation harmony for rooftop props & Traveler (exact match to CSS 0.92 / 0.90 / 0.95) */
+    this.propHarmonyFilter = new ColorMatrixFilter({
+      resolution: 'inherit',
+      antialias: 'inherit',
+      padding: 2,
+    });
+    this.propHarmonyFilter.brightness(0.95, false);
+    this.propHarmonyFilter.saturate(-0.15, true);
+    this.propHarmonyFilter.contrast(-0.08, true);
+
     /* Y-sorted world layer */
     this.worldLayer.sortableChildren = true;
 
@@ -686,15 +699,15 @@ export class ShelterScene {
     this.weatherLayer = new WeatherLayer(this.radial);
     this.weatherLayer.setWeather(this.sceneWeather(initial), initial.reduceMotion);
 
-    /* Stage layer order */
+    /* Stage layer order (`warmth` sits beneath `worldLayer` so additive glow never washes out props or Traveler) */
     app.stage.addChild(
       this.bgLayer,
       this.mulWash,
       this.scrWash,
       this.sunGlow,
       this.starLayer,
-      this.worldLayer,
       this.warmth,
+      this.worldLayer,
       this.fxLayer,
       this.weatherLayer.container,
       this.fireflyLayer,
@@ -1015,6 +1028,7 @@ export class ShelterScene {
     this.particles = [];
     this.weatherLayer.destroy();
     this.app.destroy({ removeView: true }, { children: true, texture: false, textureSource: false });
+    this.propHarmonyFilter.destroy();
     this.radial.destroy(true);
   }
 
@@ -1164,11 +1178,14 @@ export class ShelterScene {
         const old = this.travelerSprite;
         const sprite = new Sprite(texture);
         sprite.anchor.set(0.5, 1);
-        sprite.alpha = old ? 0 : 1;
+        sprite.alpha = old && !this.state.reduceMotion ? 0 : 1;
+        sprite.filters = [this.propHarmonyFilter];
+        sprite.tint = this.computeAmbientTint(this.weatherLayer.overcast);
         this.travelerSprite = sprite;
         this.travelerNode.addChild(sprite);
 
         if (old && !this.state.reduceMotion) {
+          this.travelerCrossfading = true;
           this.poseScaleMultiplier = 0.96;
           this.layoutTraveler(0, prevPose);
           const fadeDuration = 210;
@@ -1178,14 +1195,16 @@ export class ShelterScene {
               if (!old.destroyed) old.destroy();
               return;
             }
-            const progress = Math.min(1, (performance.now() - start) / fadeDuration);
-            sprite.alpha = progress;
-            old.alpha = 1 - progress;
+            const progress = this.state.reduceMotion ? 1 : Math.min(1, (performance.now() - start) / fadeDuration);
+            sprite.alpha = Math.min(1, progress * 1.45);
+            old.alpha = Math.max(0, 1 - progress * 1.1);
             this.poseScaleMultiplier = 0.96 + 0.04 * progress;
             this.layoutTraveler(progress, prevPose);
             if (progress < 1) {
               requestAnimationFrame(crossfade);
             } else {
+              this.travelerCrossfading = false;
+              sprite.alpha = 1;
               this.poseScaleMultiplier = 1;
               if (!old.destroyed) old.destroy();
               this.layoutTraveler(1, pose);
@@ -1193,6 +1212,7 @@ export class ShelterScene {
           };
           requestAnimationFrame(crossfade);
         } else {
+          this.travelerCrossfading = false;
           this.poseScaleMultiplier = 1;
           sprite.alpha = 1;
           if (old && !old.destroyed) old.destroy();
@@ -1205,12 +1225,14 @@ export class ShelterScene {
   private layoutTraveler(shadowBlend = 1, fromPose: TravelerPose = this.currentPose): void {
     const { x: px, y: py } = this.toPx(this.targetX, this.targetY);
     this.travelerNode.position.set(px, py);
+    if (this.entryDone) this.travelerNode.alpha = 1;
     this.travelerNode.zIndex =
       this.sleepMode && this.sleepZ !== null ? this.sleepZ : Math.round(py);
 
     const baseStandingHeight = this.stage.height * BASE_STANDING_HEIGHT_RATIO;
     const targetHeight = baseStandingHeight * POSE_HEIGHT_SCALE[this.currentPose];
     if (this.travelerSprite) {
+      if (!this.travelerCrossfading) this.travelerSprite.alpha = 1;
       const tex = this.travelerSprite.texture;
       const scale = (targetHeight / (tex.height || 1)) * this.poseScaleMultiplier;
       this.travelerSprite.scale.set(
@@ -1220,14 +1242,22 @@ export class ShelterScene {
       this.travelerSprite.position.set(0, 0);
     }
 
-    /* Ground contact shadow smoothly sized & aligned per pose */
+    /* Three-part ground contact shadow: directional sunlit cast + base occlusion + tight boot-contact line */
     const fromSh = POSE_SHADOW[fromPose];
     const toSh = POSE_SHADOW[this.currentPose];
     const rx = baseStandingHeight * lerp(fromSh.rx, toSh.rx, shadowBlend);
     const ry = baseStandingHeight * lerp(fromSh.ry, toSh.ry, shadowBlend);
     const alpha = lerp(fromSh.alpha, toSh.alpha, shadowBlend);
     this.travelerShadow.clear();
-    this.travelerShadow.ellipse(0, 0, rx, ry).fill({ color: 0x1e1812, alpha });
+    this.travelerShadow
+      .ellipse(rx * 0.28, ry * 0.35, rx * 1.18, ry * 1.12)
+      .fill({ color: 0x2a1b0d, alpha: alpha * 0.56 });
+    this.travelerShadow
+      .ellipse(0, 0.5, rx * 0.92, ry * 0.85)
+      .fill({ color: 0x1e1207, alpha: alpha * 0.96 });
+    this.travelerShadow
+      .ellipse(0, 0, rx * 0.68, Math.max(1.5, ry * 0.44))
+      .fill({ color: 0x140b04, alpha: Math.min(0.46, alpha * 1.85) });
     this.travelerShadow.position.set(0, 0);
   }
 
@@ -1281,6 +1311,7 @@ export class ShelterScene {
       propSprite = Sprite.from(Texture.EMPTY);
       propSprite.anchor.set(0.5, 1);
       propSprite.eventMode = 'none';
+      propSprite.filters = [this.propHarmonyFilter];
       root.addChild(propSprite);
     }
 
@@ -1492,9 +1523,9 @@ export class ShelterScene {
       node.label.visible = false;
       node.labelPill.visible = false;
       if (node.propSprite) {
-        node.propSprite.tint = 0xffffff;
         this.applyHotspotSpriteScale(node);
       }
+      this.applyLighting();
       return;
     }
     node.hovered = enter;
@@ -2501,6 +2532,7 @@ export class ShelterScene {
     if (this.state.reduceMotion) {
       this.targetX = idle.x;
       this.targetY = idle.y;
+      this.travelerNode.alpha = 1;
       this.setPose('idle');
       this.entryDone = true;
       return;
@@ -3067,18 +3099,24 @@ export class ShelterScene {
       sh.visible = false;
       return;
     }
-    const rxOuter = Math.max(14, propW * 0.46);
-    const ryOuter = Math.max(4, propW * 0.085);
-    const rxInner = Math.max(10, propW * 0.34);
-    const ryInner = Math.max(3, propW * 0.055);
+    const castX = Math.max(4, propW * 0.11);
+    const castY = Math.max(1.5, propW * 0.024);
+    const rxCast = Math.max(14, propW * 0.48);
+    const ryCast = Math.max(4, propW * 0.088);
+    const rxBase = Math.max(10, propW * 0.37);
+    const ryBase = Math.max(2.8, propW * 0.052);
+    const rxContact = Math.max(8, propW * 0.29);
+    const ryContact = Math.max(1.6, propW * 0.025);
     sh.clear();
-    sh.ellipse(0, 0, rxOuter, ryOuter).fill({ color: 0x26180a, alpha: 0.14 });
-    sh.ellipse(0, 0, rxInner, ryInner).fill({ color: 0x1c1006, alpha: 0.24 });
+    /* Soft directional cast matching rooftop sunlight + grounding base occlusion + tight base-contact seam */
+    sh.ellipse(castX, castY, rxCast, ryCast).fill({ color: 0x2a1b0d, alpha: 0.14 });
+    sh.ellipse(0, 0.5, rxBase, ryBase).fill({ color: 0x1e1207, alpha: 0.28 });
+    sh.ellipse(0, 0, rxContact, ryContact).fill({ color: 0x150c04, alpha: 0.42 });
     sh.visible = true;
     sh.alpha = node.propSprite.alpha;
   }
 
-  private computePropTint(node: HotspotNode, overcast: number): number {
+  private computeAmbientRgb(overcast: number): RGB {
     const c = this.current;
     const ambBlend = 0.52 + 0.06 * c.nightFactor;
     let r = lerp(255, c.mul[0], ambBlend);
@@ -3090,6 +3128,15 @@ export class ShelterScene {
       g = lerp(g, 212, rainMix);
       b = lerp(b, 224, rainMix);
     }
+    return [r, g, b];
+  }
+
+  private computeAmbientTint(overcast: number): number {
+    return toHex(this.computeAmbientRgb(overcast));
+  }
+
+  private computePropTint(node: HotspotNode, overcast: number): number {
+    let [r, g, b] = this.computeAmbientRgb(overcast);
     if (node.config.type === 'searchable' && node.interacted && !node.config.clearsWhenSearched && !node.config.propSpriteAfter) {
       r *= ((SEARCHED_TINT >> 16) & 0xff) / 255;
       g *= ((SEARCHED_TINT >> 8) & 0xff) / 255;
@@ -3122,9 +3169,17 @@ export class ShelterScene {
     this.sunGlow.position.set(W * c.sunX, H * c.sunY);
     this.warmth.alpha = this.warmthCurrent;
 
+    if (this.entryDone) this.travelerNode.alpha = 1;
+    if (this.travelerSprite) {
+      if (!this.travelerCrossfading) this.travelerSprite.alpha = 1;
+      this.travelerSprite.tint = this.computeAmbientTint(overcast);
+      this.travelerSprite.filters = [this.propHarmonyFilter];
+    }
+
     for (const hs of this.hotspots) {
       if (hs.propSprite?.visible && hs.propSprite.alpha > 0.01) {
         hs.propSprite.tint = this.computePropTint(hs, overcast);
+        hs.propSprite.filters = hs.hovered && !this.isEmptiedCrate(hs) ? null : [this.propHarmonyFilter];
       }
     }
   }

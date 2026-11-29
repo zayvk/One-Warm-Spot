@@ -5027,9 +5027,14 @@ button:disabled {
 }
 
 .ows-overwrite-dialog::backdrop {
-  background: rgba(36, 28, 20, 0.38);
+  background: rgba(28, 22, 16, 0.56);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+
+.ows-overwrite-card {
+  background: #fbf6ee;
+  opacity: 1;
 }
 
 [data-reduce-motion='true'] .ows-overwrite-dialog[open] {

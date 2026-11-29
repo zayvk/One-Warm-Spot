@@ -88,9 +88,11 @@ export default function ConfirmOverwriteModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="ows-modal-card"
+        className="ows-modal-card ows-overwrite-card"
         style={{
-          background: '#fcf8f2',
+          background: '#fbf6ee',
+          backgroundColor: '#fbf6ee',
+          opacity: 1,
           border: '1.5px solid var(--terra-200)',
           borderRadius: 'var(--radius-lg)',
           padding: 'clamp(16px, 4dvh, 24px)',

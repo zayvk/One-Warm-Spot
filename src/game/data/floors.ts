@@ -18,7 +18,7 @@ export type FloorResetRule = 'rain' | 'wind' | 'daily';
 export type FloorToolGate = 'axe';
 
 /** Live mini-game wired to a downstairs scavenging spot */
-export type FloorPuzzleGame = 'connect-wires' | 'tic-tac-toe' | 'dots-and-lines';
+export type FloorPuzzleGame = 'connect-wires' | 'tic-tac-toe' | 'dots-and-lines' | 'jigsaw';
 
 /** Rect in % of the 1376×768 painting (same aspect-locked stage as the lift) */
 export interface FloorRect {
@@ -324,8 +324,15 @@ export const BUILDING_FLOORS: Record<DownstairsFloorId, BuildingFloor> = {
         puzzle: 'dots-and-lines',
         reward: { cloth: 2, food: 1 },
       },
-      /* Reserved for Jigsaw Puzzle */
-      { id: 'f4-bookshelf', label: 'Hallway Bookshelf', rect: { left: 86.1, top: 53.4, width: 13.9, height: 46.6 }, kind: 'scavenge' },
+      {
+        id: 'f4-bookshelf',
+        label: 'Hallway Bookshelf',
+        rect: { left: 86.1, top: 53.4, width: 13.9, height: 46.6 },
+        kind: 'scavenge',
+        resetRule: 'daily',
+        puzzle: 'jigsaw',
+        reward: { timber: 2, cloth: 1, seeds: 1 },
+      },
     ],
   },
 };

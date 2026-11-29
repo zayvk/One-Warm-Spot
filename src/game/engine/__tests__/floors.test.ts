@@ -120,7 +120,7 @@ describe('building floor config', () => {
     expect(sparking).toEqual(['f3-fusebox']);
   });
 
-  it('wires Connect the Wires, Tic-Tac-Toe, and Dots & Lines with rewards and reset rules across Floors 1–4', () => {
+  it('wires Connect the Wires, Tic-Tac-Toe, Dots & Lines, and Jigsaw with rewards and reset rules across Floors 1–4', () => {
     const scavenge = floors.flatMap((f) => f.hotspots.filter((h) => h.kind === 'scavenge'));
     const byId = Object.fromEntries(scavenge.map((h) => [h.id, h]));
 
@@ -129,7 +129,17 @@ describe('building floor config', () => {
     expect(byId['f3-locker']).toMatchObject({ puzzle: 'tic-tac-toe', resetRule: 'daily', reward: { scrap: 2, stone: 1 } });
     expect(byId['f2-cupboard']).toMatchObject({ puzzle: 'dots-and-lines', resetRule: 'daily', reward: { cloth: 2, seeds: 1 } });
     expect(byId['f4-trunk']).toMatchObject({ puzzle: 'dots-and-lines', resetRule: 'daily', reward: { cloth: 2, food: 1 } });
-    expect(byId['f4-bookshelf'].puzzle).toBeUndefined();
+    expect(byId['f4-bookshelf']).toMatchObject({
+      puzzle: 'jigsaw',
+      resetRule: 'daily',
+      reward: { timber: 2, cloth: 1, seeds: 1 },
+    });
+
+    for (const spot of scavenge.filter((h) => !h.requiresTool)) {
+      expect(spot.puzzle, spot.id).toBeDefined();
+      expect(spot.resetRule, spot.id).toBeDefined();
+      expect(Object.keys(spot.reward ?? {}).length, spot.id).toBeGreaterThan(0);
+    }
   });
 
   it('gates boarded doors behind the future axe while preserving their puzzle metadata', () => {

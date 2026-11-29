@@ -29,6 +29,7 @@ import FloatingRewards, { type FloatingCallout } from './FloatingRewards.tsx';
 import ConnectWiresGame from './minigames/ConnectWiresGame.tsx';
 import TicTacToeGame from './minigames/TicTacToeGame.tsx';
 import DotsAndBoxesGame from './minigames/DotsAndBoxesGame.tsx';
+import JigsawGame from './minigames/JigsawGame.tsx';
 
 /** Floor paintings are 1376×768 (the same stage as the lift) */
 const ART_W = 1376;
@@ -414,6 +415,17 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
 
       {puzzleSession?.spot.puzzle === 'dots-and-lines' && (
         <DotsAndBoxesGame
+          key={`${puzzleSession.spot.id}-${puzzleSession.key}`}
+          mode={selectedMode}
+          title={puzzleSession.spot.puzzleTitle ?? puzzleSession.spot.label}
+          allowRetryOnLoss={false}
+          onComplete={onPuzzleComplete}
+          onCancel={closePuzzle}
+        />
+      )}
+
+      {puzzleSession?.spot.puzzle === 'jigsaw' && (
+        <JigsawGame
           key={`${puzzleSession.spot.id}-${puzzleSession.key}`}
           mode={selectedMode}
           title={puzzleSession.spot.puzzleTitle ?? puzzleSession.spot.label}

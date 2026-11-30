@@ -44,6 +44,8 @@ export interface ShelterCanvasHandle {
   performContainerAction: (hotspotId: string, action: 'search' | 'clean') => boolean;
   /** Advance the rooftop terrace restoration stage beneath existing structures */
   restoreTerraceStage: (nextStage?: TerraceStage) => boolean;
+  /** Hide/reveal the live Pixi Traveler while a full-screen restoration timelapse plays */
+  setTravelerHiddenForCutscene: (hidden: boolean) => void;
   /** Settle Traveler peacefully reading beside the Fire Pit after restoring the terrace */
   settleByFirepitReading: () => void;
   /** Walk to an empty build slot and place a station there */
@@ -141,6 +143,8 @@ export default function ShelterCanvas({
       sceneRef.current?.performContainerAction(hotspotId, action) ?? false,
     restoreTerraceStage: (nextStage: TerraceStage = 2) =>
       sceneRef.current?.restoreTerraceStage(nextStage) ?? false,
+    setTravelerHiddenForCutscene: (hidden: boolean) =>
+      sceneRef.current?.setTravelerHiddenForCutscene(hidden),
     settleByFirepitReading: () => sceneRef.current?.settleByFirepitReading(),
     buildInSlot: (slotId: string, stationId: AssignableStationId) =>
       sceneRef.current?.requestBuildInSlot(slotId, stationId) ?? false,

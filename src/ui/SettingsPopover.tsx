@@ -105,9 +105,7 @@ export default function SettingsPopover({ onClose }: SettingsPopoverProps) {
       aria-label="Game settings"
       className="ows-settings-pop"
       style={{
-        background: 'rgba(250, 248, 245, 0.94)',
-        backdropFilter: 'blur(14px)',
-        WebkitBackdropFilter: 'blur(14px)',
+        background: 'rgba(252, 248, 242, 0.97)',
         border: '1.5px solid var(--terra-200)',
         borderRadius: 'var(--radius-md)',
         padding: 'var(--space-md)',

@@ -271,6 +271,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
     (e?: ReactMouseEvent) => {
       e?.stopPropagation();
       if (exitTimer.current) return;
+      isTouchRef.current = false;
       cancelSequence();
       setHovered(null);
       setPuzzleSession(null);
@@ -383,7 +384,8 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
 
       const step = (now: number) => {
         if (pendingHotspotIdRef.current !== hotspot.id) return;
-        const t = Math.min(1, (now - startTime) / durationMs);
+        const elapsed = Math.max(0, now - startTime);
+        const t = Math.min(1, elapsed / durationMs);
         /* Smoothstep easing feels cozy without sluggish stop */
         const ease = t * t * (3 - 2 * t);
         const curX = startX + (target.x - startX) * ease;
@@ -394,7 +396,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
           lastStepSound = now;
           playFootstep();
         }
-        const frame = Math.floor((now - startTime) / WALK_FRAME_MS) % 4;
+        const frame = Math.floor(elapsed / WALK_FRAME_MS) % 4;
         setTraveler({
           x: curX,
           y: curY,
@@ -451,6 +453,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
   }, []);
 
   const closePuzzle = useCallback(() => {
+    isTouchRef.current = false;
     cancelSequence();
     markPuzzleClosingThisTick();
     setPuzzleSession(null);
@@ -459,6 +462,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
 
   const onPuzzleComplete = useCallback(
     (result: MiniGameResult) => {
+      isTouchRef.current = false;
       cancelSequence();
       markPuzzleClosingThisTick();
       const session = puzzleSession;
@@ -535,6 +539,9 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
       {/* The 1376×768 room stage — painted room, hotspots, traveler and light share its coordinates */}
       <div
         className={`ows-room-stage ${ready ? 'ows-room-stage--ready' : ''} ${featherClass}`}
+        onPointerDown={(e) => {
+          if (e.pointerType !== 'touch') isTouchRef.current = false;
+        }}
         style={{
           left: `${stage.x}px`,
           top: `${stage.y}px`,

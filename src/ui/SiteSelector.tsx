@@ -204,7 +204,8 @@ export default function SiteSelector({ onBack, onChosen }: SiteSelectorProps) {
                 fontFamily: 'var(--font-game-title)',
                 fontSize: 'clamp(1.15rem, 2.4vw, calc(1.65rem * var(--ui-text-scale)))',
                 color: '#fff',
-                textShadow: '0 2px 12px rgba(48, 38, 30, 0.5)',
+                textShadow:
+                  '0 1px 2px rgba(24, 15, 8, 0.78), 0 2px 12px rgba(34, 22, 12, 0.62), 0 4px 22px rgba(34, 22, 12, 0.42)',
                 lineHeight: 1.2,
               }}
             >

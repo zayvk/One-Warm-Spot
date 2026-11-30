@@ -9,7 +9,10 @@ export function miniGameClose(finished: boolean, finish: () => void, cancel: () 
   return finished ? finish : cancel;
 }
 
-/** Escape runs the latest `close` (registered once; the handler always sees current state) */
+const BLOCKING_ESCAPE_SELECTOR =
+  '.ows-settings-pop, .ows-overwrite-dialog[open], .ows-about-dialog[open], .ows-lift-overlay';
+
+/** Escape runs the latest `close` in capture phase (registered once; yields cleanly to higher Settings/modal layers) */
 export function useMiniGameEscape(close: () => void): void {
   const latest = useRef(close);
   useEffect(() => {
@@ -17,14 +20,17 @@ export function useMiniGameEscape(close: () => void): void {
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.repeat) return;
+      if (typeof document !== 'undefined' && document.querySelector(BLOCKING_ESCAPE_SELECTOR)) {
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
       latest.current();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 }
 

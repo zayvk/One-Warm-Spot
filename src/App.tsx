@@ -210,7 +210,6 @@ export default function App() {
           aria-hidden="true"
         />
       )}
-      <div className="ows-paper-grain" aria-hidden="true" />
     </>
   );
 }

@@ -1,4 +1,5 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { playHover } from '../game/audio/soundEngine.ts';
 import { UI_ASSETS } from '../game/data/media.ts';
 
@@ -13,50 +14,61 @@ const HOW_TO_PLAY = [
 ];
 
 export default function AboutModal({ onClose }: AboutModalProps) {
-  /* Close on Escape */
-  const handleKey = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    },
-    [onClose],
-  );
-  useEffect(() => {
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [handleKey]);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
-  return (
-    /* Backdrop */
-    <div
-      onClick={onClose}
-      className="ows-about-backdrop"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 100,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '8px',
-        background: 'rgba(61, 56, 50, 0.55)',
-        backdropFilter: 'blur(6px)',
-        WebkitBackdropFilter: 'blur(6px)',
+  /* Promote into the browser Top Layer (`#top-layer`) so no Title/HUD layer can paint over or wash out the card */
+  useLayoutEffect(() => {
+    const el = dialogRef.current;
+    if (!el) return;
+    if (typeof el.showModal === 'function') {
+      if (!el.open) el.showModal();
+      return () => {
+        if (el.open) el.close();
+      };
+    }
+    el.setAttribute('open', '');
+    return undefined;
+  }, []);
+
+  /* Close on Escape (capture phase ensures About closes before any background listener) */
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.repeat) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
+  const modal = (
+    <dialog
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ows-about-title"
+      className="ows-about-dialog"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
       }}
+      onClick={onClose}
     >
       {/* Modal panel */}
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ows-about-title"
         onClick={(e) => e.stopPropagation()}
-        className="ows-modal-card ows-about"
+        className="ows-modal-card ows-about ows-about-card"
         style={{
-          background: 'rgba(250, 248, 245, 0.94)',
-          backdropFilter: 'blur(14px)',
-          WebkitBackdropFilter: 'blur(14px)',
+          background: '#fbf6ee',
+          backgroundColor: '#fbf6ee',
+          backdropFilter: 'none',
+          WebkitBackdropFilter: 'none',
+          opacity: 1,
           border: '1.5px solid var(--terra-200)',
           borderRadius: 'var(--radius-lg)',
-          boxShadow: '0 12px 40px rgba(61, 56, 50, 0.25)',
+          boxShadow: '0 14px 42px rgba(61, 56, 50, 0.34)',
         }}
       >
         {/* Crest header */}
@@ -130,6 +142,8 @@ export default function AboutModal({ onClose }: AboutModalProps) {
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal;
 }

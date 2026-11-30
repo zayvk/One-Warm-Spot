@@ -284,8 +284,12 @@ export default function JigsawGame({ mode, title = 'Jigsaw Puzzle', onComplete, 
     onComplete({ outcome: 'win', mode });
   };
 
-  /* Once finished, × / Escape report the result like Continue */
-  const close = miniGameClose(solved, finish, onCancel);
+  /* Once finished, × / Escape report the result like Continue (always release any active piece drag first) */
+  const rawClose = miniGameClose(solved, finish, onCancel);
+  const close = () => {
+    endDrag();
+    rawClose();
+  };
   useMiniGameEscape(close);
 
   let statusText: string;

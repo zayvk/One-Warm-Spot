@@ -443,6 +443,7 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
     setRestorePinnedOpen(false);
     setRestoringTarget(targetStage);
     setTimelapseBeats(buildTimelapseBeats(targetStage));
+    canvasRef.current?.setTravelerHiddenForCutscene(true);
     setRestoringStage('glow');
     playClaim();
 
@@ -463,6 +464,7 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
         }
       }, swapAt),
       setTimeout(() => {
+        canvasRef.current?.setTravelerHiddenForCutscene(false);
         setRestoringStage('reveal');
       }, revealAt),
       setTimeout(() => {

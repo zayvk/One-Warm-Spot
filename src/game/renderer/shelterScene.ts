@@ -2,7 +2,6 @@ import {
   Application,
   Assets,
   Circle,
-  ColorMatrixFilter,
   Container,
   Graphics,
   Rectangle,
@@ -680,7 +679,6 @@ export class ShelterScene {
   private readonly scrWash: Sprite;
   private readonly sunGlow: Sprite;
   private readonly warmth: Sprite;
-  private readonly propHarmonyFilter: ColorMatrixFilter;
 
   /* Y-sorted world layer (props + traveler share this container) */
   private readonly worldLayer = new Container();
@@ -762,6 +760,8 @@ export class ShelterScene {
 
   /* Interaction & Sleep State */
   private interactionLock = false;
+  private actionPlaying = false;
+  private pendingQueuedAction: (() => void) | null = null;
   private pendingCallback: (() => void) | null = null;
   private sleepMode = false;
   /** True while resting (reading) on Ground Tarp or beside the shelter during day/dusk */
@@ -770,6 +770,8 @@ export class ShelterScene {
   private movingShelter = false;
   /** Set when sleeping inside a shelter tier whose texture swaps to a sleeping variant (hides Traveler sprite) */
   private sleepingInShelter: { node: HotspotNode; baseSprite: string } | null = null;
+  /** Hides the live Pixi Traveler while the timelapse restoration cutscene plays on top */
+  private hideLiveTraveler = false;
   /** While asleep, sort just above the shelter so the traveler lies on its bedding */
   private sleepZ: number | null = null;
   private onRest: RestCallback | null = null;
@@ -834,16 +836,6 @@ export class ShelterScene {
     this.warmth.blendMode = 'add';
     this.warmth.tint = 0xffb060;
     this.warmth.eventMode = 'none';
-
-    /* Subtle gouache contrast/saturation harmony for rooftop props & Traveler (exact match to CSS 0.92 / 0.90 / 0.95) */
-    this.propHarmonyFilter = new ColorMatrixFilter({
-      resolution: 'inherit',
-      antialias: 'inherit',
-      padding: 2,
-    });
-    this.propHarmonyFilter.brightness(0.95, false);
-    this.propHarmonyFilter.saturate(-0.15, true);
-    this.propHarmonyFilter.contrast(-0.08, true);
 
     /* Y-sorted world layer */
     this.worldLayer.sortableChildren = true;
@@ -1081,6 +1073,17 @@ export class ShelterScene {
     return true;
   }
 
+  private refreshTravelerVisibility(): void {
+    this.travelerNode.visible = !this.sleepingInShelter && !this.hideLiveTraveler;
+  }
+
+  /** Hide or reveal the live Pixi Traveler during a full-screen restoration timelapse cutscene */
+  setTravelerHiddenForCutscene(hidden: boolean): void {
+    this.hideLiveTraveler = hidden;
+    if (this.disposed) return;
+    this.refreshTravelerVisibility();
+  }
+
   /** Settle the Traveler peacefully reading right beside the Fire Pit after restoring the terrace */
   settleByFirepitReading(): void {
     if (this.disposed || this.state.siteId !== 'terrace') return;
@@ -1095,16 +1098,43 @@ export class ShelterScene {
       this.setHotspotSprite(this.sleepingInShelter.node, this.sleepingInShelter.baseSprite);
       this.sleepingInShelter = null;
     }
-    this.travelerNode.visible = true;
     this.sleepMode = false;
     this.restingOnShelter = false;
     this.sleepZ = null;
-    this.interactionLock = false;
+    this.actionPlaying = false;
+    this.pendingQueuedAction = null;
+    this.cancelActiveWalk();
     this.targetX = pos.x;
     this.targetY = pos.y;
     this.travelerFlipped = false;
     this.setPose('read');
     this.layoutTraveler();
+    this.refreshTravelerVisibility();
+  }
+
+  private cancelActiveWalk(): void {
+    this.walkingTo = null;
+    this.walkSpeed = null;
+    this.pendingCallback = null;
+    this.interactionLock = false;
+  }
+
+  private unlockInteraction(): void {
+    this.interactionLock = false;
+    this.actionPlaying = false;
+    const queued = this.pendingQueuedAction;
+    this.pendingQueuedAction = null;
+    if (queued && !this.disposed) queued();
+  }
+
+  private canProceedOrQueue(queuedRun: () => void): 'run' | 'queued' | 'blocked' {
+    if (this.disposed || this.sleepMode) return 'blocked';
+    if (!this.entryDone || this.actionPlaying || this.pendingStation !== null) {
+      this.pendingQueuedAction = queuedRun;
+      return 'queued';
+    }
+    if (this.interactionLock) this.cancelActiveWalk();
+    return 'run';
   }
 
   /**
@@ -1113,12 +1143,17 @@ export class ShelterScene {
    * are paid on arrival.
    */
   requestBuild(stationId: string): boolean {
-    if (this.disposed || this.interactionLock || !this.entryDone) return false;
+    if (this.disposed) return false;
     const station = this.sceneConfig?.stations?.find((s) => s.id === stationId);
     const hs = station && this.stationHotspot(station);
     if (!station || !hs) return false;
     const next = nextUnlockedStationTier(station, this.tierOf(station.id), this.stageForBackdrop());
     if (!next) return false;
+    const gate = this.canProceedOrQueue(() => {
+      void this.requestBuild(stationId);
+    });
+    if (gate === 'blocked') return false;
+    if (gate === 'queued') return true;
     this.walkAndBuild(station, hs, next, station.buildStandOffset ?? hs.config.standOffset ?? { dx: 0, dy: 0.045 });
     return true;
   }
@@ -1128,14 +1163,18 @@ export class ShelterScene {
    * Returns false if Stage 1 slots are still deferred, the slot is taken, or the station is built.
    */
   requestBuildInSlot(slotId: string, stationId: AssignableStationId): boolean {
-    if (this.disposed || this.interactionLock || !this.entryDone) return false;
-    if (this.stageForBackdrop() < 2) return false;
+    if (this.disposed || this.stageForBackdrop() < 2) return false;
     const hs = this.hotspots.find((h) => h.slot?.id === slotId);
     const station = this.sceneConfig?.stations?.find((s) => s.assignableId === stationId);
     if (!hs?.slot || !station || hs.config.type !== 'slot' || this.tierOf(station.id) !== 0) return false;
     if (!placeStationInSlot(this.terrace.slotAssignments, slotId, stationId)) return false;
     const next = nextUnlockedStationTier(station, 0, this.stageForBackdrop());
     if (!next) return false;
+    const gate = this.canProceedOrQueue(() => {
+      void this.requestBuildInSlot(slotId, stationId);
+    });
+    if (gate === 'blocked') return false;
+    if (gate === 'queued') return true;
     this.walkAndBuild(station, hs, next, hs.slot.standOffset, slotId);
     return true;
   }
@@ -1180,8 +1219,14 @@ export class ShelterScene {
 
   /** Run a station action chosen from the in-world PropActionMenu */
   performStationAction(stationId: string, action: StationMenuAction): boolean {
-    if (this.disposed || this.interactionLock || !this.entryDone) return false;
+    if (this.disposed) return false;
     if (action === 'upgrade') return this.requestBuild(stationId);
+    if (action === 'flip' && stationId === 'shelter') {
+      return this.flipShelter();
+    }
+    if (action === 'move' && stationId === 'shelter') {
+      return this.beginMoveShelter();
+    }
 
     const station = this.sceneConfig?.stations?.find((s) => s.id === stationId);
     const hs = station && this.stationHotspot(station);
@@ -1198,10 +1243,16 @@ export class ShelterScene {
 
     if (action === 'sit' && hs.config.type === 'firepit') {
       if (!this.fireLit) return false;
+      const gate = this.canProceedOrQueue(() => {
+        void this.performStationAction(stationId, action);
+      });
+      if (gate === 'blocked') return false;
+      if (gate === 'queued') return true;
       this.walkToHotspotAndRun(hs, false, () => {
+        this.actionPlaying = true;
         this.setPose('sit');
         this.after(200, () => {
-          this.interactionLock = false;
+          this.unlockInteraction();
         });
       });
       return true;
@@ -1214,16 +1265,20 @@ export class ShelterScene {
 
     if (action === 'extinguish' && hs.config.type === 'firepit') {
       if (!this.fireLit) return false;
+      const gate = this.canProceedOrQueue(() => {
+        void this.performStationAction(stationId, action);
+      });
+      if (gate === 'blocked') return false;
+      if (gate === 'queued') return true;
       this.walkToHotspotAndRun(hs, false, () => this.interactFirepit(hs));
       return true;
     }
 
-    if (action === 'flip' && stationId === 'shelter') {
-      return this.flipShelter();
-    }
-    if (action === 'move' && stationId === 'shelter') {
-      return this.beginMoveShelter();
-    }
+    const gate = this.canProceedOrQueue(() => {
+      void this.performStationAction(stationId, action);
+    });
+    if (gate === 'blocked') return false;
+    if (gate === 'queued') return true;
 
     const isRestTurn = hs.config.type === 'sleep' && this.state.dayPhase !== 'night';
     const tier = station.id === 'shelter' ? this.tierOf('shelter') : 0;
@@ -1306,15 +1361,22 @@ export class ShelterScene {
 
   /** Walk to a rooftop cardboard box / wooden crate and run Search or Clean */
   performContainerAction(hotspotId: string, action: 'search' | 'clean'): boolean {
-    if (this.disposed || this.interactionLock || !this.entryDone) return false;
+    if (this.disposed) return false;
     const hs = this.hotspots.find((h) => h.config.id === hotspotId);
     if (!hs || hs.config.type !== 'searchable') return false;
+    if (action === 'search' && hs.interacted) return false;
+    if (action === 'clean' && (!hs.interacted || !hs.config.cleanableWhenSearched)) return false;
+
+    const gate = this.canProceedOrQueue(() => {
+      void this.performContainerAction(hotspotId, action);
+    });
+    if (gate === 'blocked') return false;
+    if (gate === 'queued') return true;
+
     if (action === 'search') {
-      if (hs.interacted) return false;
       this.walkToHotspotAndRun(hs, false, () => this.interactSearch(hs));
       return true;
     }
-    if (!hs.interacted || !hs.config.cleanableWhenSearched) return false;
     this.walkToHotspotAndRun(hs, false, () => this.interactCleanBox(hs));
     return true;
   }
@@ -1380,6 +1442,8 @@ export class ShelterScene {
 
   destroy(): void {
     this.disposed = true;
+    this.actionPlaying = false;
+    this.pendingQueuedAction = null;
     this.bgToken++;
     this.poseToken++;
     for (const id of this.timers) clearTimeout(id);
@@ -1402,7 +1466,6 @@ export class ShelterScene {
     this.particles = [];
     this.weatherLayer.destroy();
     this.app.destroy({ removeView: true }, { children: true, texture: false, textureSource: false });
-    this.propHarmonyFilter.destroy();
     this.radial.destroy(true);
     this.softShadow.destroy(true);
   }
@@ -1573,7 +1636,6 @@ export class ShelterScene {
         const sprite = new Sprite(texture);
         sprite.anchor.set(0.5, 1);
         sprite.alpha = old && !this.state.reduceMotion ? 0 : 1;
-        sprite.filters = [this.propHarmonyFilter];
         sprite.tint = this.computeAmbientTint(this.weatherLayer.overcast);
         this.travelerSprite = sprite;
         this.travelerNode.addChild(sprite);
@@ -1626,7 +1688,7 @@ export class ShelterScene {
   private layoutTraveler(shadowBlend = 1, fromPose: TravelerPose = this.currentPose): void {
     const { x: px, y: py } = this.toPx(this.targetX, this.targetY);
     this.travelerNode.position.set(px, py);
-    this.travelerNode.visible = !this.sleepingInShelter;
+    this.refreshTravelerVisibility();
     if (this.entryDone) this.travelerNode.alpha = 1;
     this.travelerNode.zIndex =
       (this.sleepMode || this.restingOnShelter) && this.sleepZ !== null ? this.sleepZ : Math.round(py);
@@ -1726,7 +1788,6 @@ export class ShelterScene {
       propSprite = Sprite.from(Texture.EMPTY);
       propSprite.anchor.set(0.5, 1);
       propSprite.eventMode = 'none';
-      propSprite.filters = [this.propHarmonyFilter];
       root.addChild(propSprite);
 
       if (cfg.id === 'firepit') {
@@ -2161,7 +2222,8 @@ export class ShelterScene {
   }
 
   private onHotspotClick(node: HotspotNode): void {
-    if (this.interactionLock || !this.entryDone) return;
+    const gate = this.canProceedOrQueue(() => this.onHotspotClick(node));
+    if (gate !== 'run') return;
     if ((this.sleepMode || this.restingOnShelter || this.sleepingInShelter || this.currentPose === 'read') && node.config.type !== 'sleep') {
       this.wakeUp();
       this.setPose('idle');
@@ -2283,6 +2345,7 @@ export class ShelterScene {
   /* ── Daily station yields & station popovers ── */
 
   private interactHarvest(node: HotspotNode): void {
+    this.actionPlaying = true;
     this.setPose('search');
     playHarvest();
     this.after(800, () => {
@@ -2295,11 +2358,12 @@ export class ShelterScene {
       this.refreshStationLabels();
       this.emitStationState();
       this.setPose('idle');
-      this.interactionLock = false;
+      this.unlockInteraction();
     });
   }
 
   private interactCollect(node: HotspotNode): void {
+    this.actionPlaying = true;
     this.setPose('search');
     playWaterChime();
     this.after(800, () => {
@@ -2313,14 +2377,14 @@ export class ShelterScene {
       this.refreshStationLabels();
       this.emitStationState();
       this.setPose('idle');
-      this.interactionLock = false;
+      this.unlockInteraction();
     });
   }
 
   /** Grill & sewing kit open their cozy popover once the traveler arrives */
   private interactOpenStation(node: HotspotNode): void {
     this.setPose('idle');
-    this.interactionLock = false;
+    this.unlockInteraction();
     const top = this.stationTop(node, 1);
     this.onStationOpen?.(node.config.type === 'grill' ? 'grill' : 'sewing', { x: top.x, y: top.y });
   }
@@ -2405,12 +2469,13 @@ export class ShelterScene {
   }
 
   private interactFirepit(node: HotspotNode): void {
+    this.actionPlaying = true;
     if (!this.fireLit) {
       if (this.sceneWeather(this.state) === 'rain' && isOpenAirFirepit(this.fireTier())) {
         this.refuseWetFireLighting(node);
         this.setPose('idle');
         this.after(200, () => {
-          this.interactionLock = false;
+          this.unlockInteraction();
         });
         return;
       }
@@ -2419,7 +2484,7 @@ export class ShelterScene {
         this.onNotice?.('Need 1 Timber to light the fire', '🪵');
         this.setPose('idle');
         this.after(250, () => {
-          this.interactionLock = false;
+          this.unlockInteraction();
         });
         return;
       }
@@ -2439,7 +2504,7 @@ export class ShelterScene {
 
       this.after(600, () => {
         this.setPose('sit');
-        this.interactionLock = false;
+        this.unlockInteraction();
       });
       return;
     }
@@ -2456,7 +2521,7 @@ export class ShelterScene {
     this.fadeOutFireVisuals();
 
     this.after(360, () => {
-      this.interactionLock = false;
+      this.unlockInteraction();
     });
   }
 
@@ -2480,6 +2545,7 @@ export class ShelterScene {
   }
 
   private interactSearch(node: HotspotNode): void {
+    this.actionPlaying = true;
     this.setPose('search');
     playRummage();
 
@@ -2511,12 +2577,13 @@ export class ShelterScene {
         this.showFloatingText(node.config.position, bonusText ? `${base}  🍃 ${bonusText}` : base);
       }
       this.setPose('idle');
-      this.interactionLock = false;
+      this.unlockInteraction();
     });
   }
 
   /** Clean a searched cardboard box off the rooftop */
   private interactCleanBox(node: HotspotNode): void {
+    this.actionPlaying = true;
     this.setPose('search');
     playWeedCut();
 
@@ -2535,7 +2602,7 @@ export class ShelterScene {
       saveTerraceState(this.terrace);
       this.emitStationState();
       this.setPose('idle');
-      this.interactionLock = false;
+      this.unlockInteraction();
     });
   }
 
@@ -2596,6 +2663,7 @@ export class ShelterScene {
   }
 
   private interactWeeds(node: HotspotNode): void {
+    this.actionPlaying = true;
     this.setPose('search');
     playWeedCut();
 
@@ -2619,7 +2687,7 @@ export class ShelterScene {
         this.showFloatingText(node.config.position, formatMaterials(node.config.reward, '+'));
       }
       this.setPose('idle');
-      this.interactionLock = false;
+      this.unlockInteraction();
     });
   }
 
@@ -2635,12 +2703,12 @@ export class ShelterScene {
     const swapSrc = this.shelterSleepSwapSrc(node);
     if (swapSrc) {
       this.sleepingInShelter = { node, baseSprite: node.config.propSprite };
-      this.travelerNode.visible = false;
+      this.refreshTravelerVisibility();
       this.setHotspotSprite(node, swapSrc);
       return;
     }
     this.sleepingInShelter = null;
-    this.travelerNode.visible = true;
+    this.refreshTravelerVisibility();
     this.travelerFlipped = true;
     this.layoutTraveler();
     this.setPose('sleep');
@@ -2648,9 +2716,10 @@ export class ShelterScene {
 
   /** Daytime / Dusk Rest at the Shelter: sit cross-legged reading beside or on the tarp (never sleep pose) */
   private interactRest(node: HotspotNode): void {
+    this.actionPlaying = true;
     this.restingOnShelter = true;
     this.sleepingInShelter = null;
-    this.travelerNode.visible = true;
+    this.refreshTravelerVisibility();
     this.sleepZ = this.tierOf('shelter') === 1 ? node.root.zIndex + 1 : null;
     this.travelerFlipped = this.tierOf('shelter') === 1 ? this.terrace.shelterFlipX : false;
     this.layoutTraveler();
@@ -2659,11 +2728,12 @@ export class ShelterScene {
     this.onRest?.();
 
     this.after(450, () => {
-      this.interactionLock = false;
+      this.unlockInteraction();
     });
   }
 
   private interactSleep(node: HotspotNode): void {
+    this.actionPlaying = true;
     this.sleepMode = true;
     this.restingOnShelter = false;
     this.sleepZ = node.root.zIndex + 1;
@@ -2683,7 +2753,7 @@ export class ShelterScene {
         this.setHotspotSprite(this.sleepingInShelter.node, this.sleepingInShelter.baseSprite);
         this.sleepingInShelter = null;
       }
-      this.travelerNode.visible = true;
+      this.refreshTravelerVisibility();
       this.refreshStationLabels();
       this.emitStationState();
       this.sleepMode = false;
@@ -2696,7 +2766,7 @@ export class ShelterScene {
       this.travelerFlipped = false;
       this.setPose('idle');
       this.layoutTraveler();
-      this.interactionLock = false;
+      this.unlockInteraction();
     });
   }
 
@@ -2707,7 +2777,7 @@ export class ShelterScene {
       this.setHotspotSprite(this.sleepingInShelter.node, this.sleepingInShelter.baseSprite);
       this.sleepingInShelter = null;
     }
-    this.travelerNode.visible = true;
+    this.refreshTravelerVisibility();
     this.sleepMode = false;
     this.restingOnShelter = false;
     this.sleepZ = null;
@@ -2719,15 +2789,19 @@ export class ShelterScene {
   }
 
   private interactDoor(node: HotspotNode): void {
+    this.actionPlaying = true;
     this.travelerFlipped = false;
     this.layoutTraveler();
     this.setPose('idle');
     playFootstep();
     this.after(350, () => {
       /* Doors with a destination hand off to the app (e.g. the stairwell → ride down) */
-      if (this.onDoor?.(node.config.id)) return;
+      if (this.onDoor?.(node.config.id)) {
+        this.actionPlaying = false;
+        return;
+      }
       if (node.config.message) this.onNotice?.(node.config.message, '🚪');
-      this.interactionLock = false;
+      this.unlockInteraction();
     });
   }
 
@@ -2941,6 +3015,7 @@ export class ShelterScene {
   }
 
   private performBuild(station: StationConfig, hs: HotspotNode, next: StationTierConfig, slotId?: string): void {
+    this.actionPlaying = true;
     this.setPose('search');
     playBuild();
 
@@ -2968,7 +3043,7 @@ export class ShelterScene {
       }
       this.pendingStation = null;
       this.setPose('idle');
-      this.interactionLock = false;
+      this.unlockInteraction();
       this.emitStationState();
     });
   }
@@ -3261,7 +3336,7 @@ export class ShelterScene {
   }
 
   private handleFloorPointerDown = (event: { global: { x: number; y: number } }): void => {
-    if (this.interactionLock || !this.entryDone) return;
+    if (!this.entryDone || this.actionPlaying || this.pendingStation !== null || this.sleepMode) return;
     if (this.movingShelter) {
       this.movingShelter = false;
       this.syncShelterSpots();
@@ -3271,6 +3346,9 @@ export class ShelterScene {
 
     const area = this.sceneConfig?.walkableArea ?? FALLBACK_WALK_AREA;
     if (nx < area.xMin || nx > area.xMax || ny < area.yMin || ny > area.yMax) return;
+
+    if (this.interactionLock) this.cancelActiveWalk();
+    this.pendingQueuedAction = null;
 
     if (this.sleepMode || this.restingOnShelter || this.sleepingInShelter || this.currentPose === 'sleep' || this.currentPose === 'read') {
       this.wakeUp();
@@ -3318,7 +3396,7 @@ export class ShelterScene {
         () => {
           this.setPose('idle');
           this.entryDone = true;
-          this.interactionLock = false;
+          this.unlockInteraction();
         },
         ENTRY_STROLL_MS,
       );
@@ -3476,7 +3554,7 @@ export class ShelterScene {
             hs.fireHood.visible = false;
           }
         }
-        const hitRadius = Math.max(26, Math.max(pW, pH) * 0.52);
+        const hitRadius = Math.max(28, Math.max(pW, pH) * 0.52);
         hs.root.hitArea = new Circle(0, -pH * 0.48, hitRadius);
       } else {
         if (hs.propShadow) hs.propShadow.visible = false;
@@ -4026,7 +4104,8 @@ export class ShelterScene {
       g = lerp(g, 212, rainMix);
       b = lerp(b, 224, rainMix);
     }
-    return [r, g, b];
+    /* Subtle warm gouache softening folded directly into sprite tint so GPU sprite batching stays intact (zero filter passes) */
+    return [r * 0.96, g * 0.95, b * 0.93];
   }
 
   private computeAmbientTint(overcast: number): number {
@@ -4087,13 +4166,11 @@ export class ShelterScene {
     if (this.travelerSprite) {
       if (!this.travelerCrossfading) this.travelerSprite.alpha = 1;
       this.travelerSprite.tint = this.computeAmbientTint(overcast);
-      this.travelerSprite.filters = [this.propHarmonyFilter];
     }
 
     for (const hs of this.hotspots) {
       if (hs.propSprite?.visible && hs.propSprite.alpha > 0.01) {
         hs.propSprite.tint = this.computePropTint(hs, overcast);
-        hs.propSprite.filters = hs.hovered && !this.isEmptiedCrate(hs) ? null : [this.propHarmonyFilter];
       }
     }
   }

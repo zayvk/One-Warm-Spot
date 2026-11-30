@@ -70,8 +70,9 @@ export const SITES: Site[] = [
       'A sheltered south-facing limestone cave holding a half-collapsed branch lean-to, cold hearth stones, and stacked crates. Deep rock keeps the temperature steady year-round.',
     leftBehind: 'Collapsed lean-to, stone firepit, wooden crates',
     mode: 'challenge',
+    comingSoon: true,
     unlockRequirement: { stat: 'maxDaysSurvived', count: 10 },
-    unlockHint: 'Survive 10 days to unlock',
+    unlockHint: 'Coming soon',
     silhouetteColor: 0x9e6b42,
   },
   {
@@ -82,8 +83,9 @@ export const SITES: Site[] = [
       'Someone pried this utility bunker ajar with a wooden wedge and stretched a patched tarp over the steps before moving on. Intact concrete walls offer a head start once unlocked.',
     leftBehind: 'Wedged steel door, stairwell tarp, rusted toolbox',
     mode: 'challenge',
+    comingSoon: true,
     unlockRequirement: { stat: 'totalExpansionsBuilt', count: 1 },
-    unlockHint: 'Complete your first expansion to unlock',
+    unlockHint: 'Coming soon',
     silhouetteColor: 0xb0a89e,
   },
   {
@@ -94,8 +96,9 @@ export const SITES: Site[] = [
       'A weathered stilt cabin on the shoreline with a torn porch tarp flapping in the salt breeze. A driftwood fire ring and a wooden supply crate sit in the sand below.',
     leftBehind: 'Torn porch tarp, driftwood fire ring, wooden crate',
     mode: 'challenge',
+    comingSoon: true,
     unlockRequirement: { stat: 'maxDaysSurvived', count: 14 },
-    unlockHint: 'Survive 14 days to unlock',
+    unlockHint: 'Coming soon',
     silhouetteColor: 0x8ab4c8,
   },
   {
@@ -106,8 +109,9 @@ export const SITES: Site[] = [
       'A tiny pine-ringed island reached by a creaking driftwood jetty. A collapsed branch tent, cold stone fire ring, and a battered supply crate mark where the last traveler camped.',
     leftBehind: 'Collapsed branch tent, stone fire ring, supply crate',
     mode: 'challenge',
+    comingSoon: true,
     unlockRequirement: { stat: 'totalUpgradesBuilt', count: 4 },
-    unlockHint: 'Complete 4 shelter upgrades to unlock',
+    unlockHint: 'Coming soon',
     silhouetteColor: 0x6a9e7e,
   },
 ];

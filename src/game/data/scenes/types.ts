@@ -6,7 +6,18 @@ import type { StageSafeArea } from '../../engine/stageFit.ts';
 
 export interface HotspotConfig {
   id: string;
-  type: 'firepit' | 'searchable' | 'weeds' | 'sleep' | 'door' | 'planter' | 'barrel' | 'grill' | 'sewing' | 'slot';
+  type:
+    | 'firepit'
+    | 'searchable'
+    | 'weeds'
+    | 'sleep'
+    | 'door'
+    | 'planter'
+    | 'barrel'
+    | 'grill'
+    | 'sewing'
+    | 'slot'
+    | 'shelter-spot';
   /** The upgradeable station living on this hotspot (its tier drives the sprite & collider) */
   station?: StationId;
   /** Normalized 0.0–1.0 anchor position (bottom-center on floor) */

@@ -61,12 +61,12 @@ The game has **pivoted away from menu-drawer clicking** toward a **living, point
 
 | ID | Name | Status | Tagline | Left Behind |
 |----|------|--------|---------|-------------|
-| `cave` | Hillside Cave | 🔒 Survive 10 days | Dry stone alcove, cold firepit | Collapsed lean-to, stone firepit, wooden crates |
-| `bunker` | Sunken Service Bunker | 🔒 1 expansion | Wedged steel door, buried shelter | Wedged steel door, stairwell tarp, rusted toolbox |
-| `beachhouse` | Abandoned Beachhouse | 🔒 Survive 14 days | Stilt cabin, salt breeze | Torn porch tarp, driftwood fire ring, wooden crate |
-| `island` | Abandoned Island Camp | 🔒 4 upgrades | Driftwood jetty, pine shore | Collapsed branch tent, stone fire ring, supply crate |
+| `cave` | Hillside Cave | 🔒 Coming soon | Dry stone alcove, cold firepit | Collapsed lean-to, stone firepit, wooden crates |
+| `bunker` | Sunken Service Bunker | 🔒 Coming soon | Wedged steel door, buried shelter | Wedged steel door, stairwell tarp, rusted toolbox |
+| `beachhouse` | Abandoned Beachhouse | 🔒 Coming soon | Stilt cabin, salt breeze | Torn porch tarp, driftwood fire ring, wooden crate |
+| `island` | Abandoned Island Camp | 🔒 Coming soon | Driftwood jetty, pine shore | Collapsed branch tent, stone fire ring, supply crate |
 
-> **Terrace-only focus:** **Old Apartment Terrace** is currently the single playable shelter while the core mechanics are perfected. Giant Storm Pipe and Abandoned Treehouse show as **"Coming soon"** and stay locked regardless of milestones; the other 6 keep their milestone requirements. Only the Terrace has an interactive scene today.
+> **Terrace-only focus:** **Old Apartment Terrace** is currently the single playable shelter while the core mechanics are perfected. Giant Storm Pipe, Abandoned Treehouse, and all Challenge Mode sites stay locked as **"Coming soon"** regardless of milestones. Only the Terrace has an interactive scene today.
 
 ---
 
@@ -118,10 +118,10 @@ The game has **pivoted away from menu-drawer clicking** toward a **living, point
 
 - **Stage:** An overgrown apartment rooftop with a crumbling brick parapet and, on the right, an old **brick stairwell/lift bulkhead with an ajar metal door** — where the traveler arrives. The parapet and bulkhead are solid scenery the traveler walks around.
 - **Calm arrival:** After the lift cutscene the traveler appears right at the stairwell threshold, pauses for a breath as the rooftop fades in, then takes a slow ~2s stroll a few steps onto the terrace and settles into idle before the player takes over.
-- **Traveler:** Real painted **Female / Male** traveler sprites in an understated, faceless **3/4 view** style, with **5 poses** — `idle`, `walk`, `sit`, `sleep`, `search`. Each pose is scaled by anatomical height ratios (so sitting and sleeping read at believable proportions) with pose-adapted soft shadows and smooth crossfades between poses.
+- **Traveler:** Real painted **Female / Male** traveler sprites in an understated, faceless **3/4 view** style, with rooftop poses (`idle`, `walk`, `sit`, `read`, `sleep`, `search`) and downstairs action poses (`reach`, `peek`, `fix`). Each pose is scaled by anatomical height ratios with soft feathered contact shadows (and zero shadow beneath flat ground objects).
 - **Click-to-walk:** Click anywhere on the rooftop floor to walk there. Movement stays inside the walkable area, props block the way with **elliptical obstacle colliders**, and everything is **Y-depth sorted** so the traveler passes naturally in front of or behind props.
-- **Hover feedback:** hovering a prop shows a small parchment label, gives the sprite a warm tint and lifts it ~3% (no lift under Reduce Motion). Empty build slots brighten their floor blueprint.
-- **Composed rooftop:** The shelter, fire pit and stairwell door sit at fixed architectural spots, and **four flexible build slots** hug the brick walls. Together they form three zones that leave the middle of the rooftop open to walk:
+- **Hover feedback:** hovering a prop shows a small parchment label, gives the sprite a warm tint and lifts it ~3% (no lift under Reduce Motion). Empty build slots and shelter corner markers highlight their compact dashed `+` ring.
+- **Composed rooftop:** The shelter offers **3 curated placement corners** (*Back-Left Parapet Corner*, *Back-Center Parapet Wall*, *Front-Left Brick Corner*) with horizontal **Flip (`↔`)** and **Move (`📍`)** options; the fire pit sits at center hearth and the stairwell door opens the elevator panel. Once restored to Stage 2, **four flexible build slots** hug the parapets without overlapping any shelter spot.
   - **Living & Mending nook** (back-left parapet) — the shelter tucked into the corner, a slot beside it along the back wall (*slot 2*), and a slot along the sunny left parapet (*slot 1*).
   - **Central Hearth** — the fire pit as the clean focal point.
   - **Cooking & Utility line** (back-right parapet) — a slot on the back-right parapet (*slot 3*) and one snug against the stairwell bulkhead (*slot 4*).
@@ -132,9 +132,9 @@ The game has **pivoted away from menu-drawer clicking** toward a **living, point
     - **Tier 1 · Makeshift Twigs** (start) — a modest, delicate flame, sparse sparks and a soft compact glow.
     - **Tier 2 · Stacked Logs** — a taller, livelier multi-tongue flame (deep amber outside, bright gold core), steadier rising embers, a ~35% wider and brighter glow pool, and a fuller crackle.
     - **Tier 3 · Stone-Ring Hearth** — a rich hearth fire: layered dancing flames over a pulsing coal bed, frequent drifting embers, curling translucent smoke wisps, a lush wide golden glow that transforms the rooftop at Dusk and Night, and the richest crackle.
-  - **Shelter (4 tiers: Ground Tarp → Patched Cloth Lean-to → Timber Shelter → Insulated Hut) — Context-Aware Rest & Sleep** — starts as a corner build spot in Stage 1, tucked against the brick parapet:
-    - During **Day** or **Dusk**, hovering reads **"Rest by shelter"** — resting (**☕ Rest** in its menu) sits beside the shelter, restores **+25 Stamina**, and smoothly shifts the sky to the next phase over 1.4s.
-    - During **Night**, hovering reads **"Sleep until morning"** — sleeping (**🌙 Sleep**) tucks into the bedroll under the shelter in starry twilight, then transitions into **Day N+1 · Morning** with a morning toast. A better shelter means a better night: you wake with at least **75% (T1) → 90% (T2) → 100% (T3) Stamina** (+10% with *Warm Patchwork Sheets*, capped at 100). Strength eases `-10` overnight, or just `-5` in the Insulated Hut. Each new morning the farm is ready to harvest and the rain barrel has refilled.
+  - **Shelter (4 tiers: Ground Tarp → Patched Cloth Lean-to → Timber Shelter → Insulated Hut) — Context-Aware Rest & Sleep** — placed at any of 3 curated perimeter spots (*Back-Left Corner*, *Back-Center Wall*, *Front-Left Corner*) with **Flip (`↔`)** & **Move (`📍`)**:
+    - During **Day** or **Dusk**, hovering reads **"Rest & read"** — resting (**📖 Rest & Read** in its menu) sits cross-legged reading an open book (`male-read` / `female-read`) right on the Ground Tarp or beside the Lean-to/Hut, restores **+25 Stamina**, and smoothly shifts the sky to the next phase over 1.4s.
+    - During **Night**, hovering reads **"Sleep until morning"** — sleeping (**🌙 Sleep**) lays the sleeping bag atop the Ground Tarp or swaps into `prop-s1-leanto-sleep-male/female.webp` inside the Patched Cloth Lean-to in starry twilight, then wakes into **Day N+1 · Morning** (**65% T1 → 75% T2 → 90% T3 → 100% T4 Stamina**, +10% with *Warm Patchwork Sheets*, capped at 100; Strength `-10`, or `-5` in Insulated Hut). Each new morning the farm is ready to harvest and the rain barrel has refilled.
     - The Timber Shelter's hanging lantern glows at dusk and night; the Insulated Hut glows warmly from its **window and doorway lantern**.
   - **📦 Two kinds of boxes:**
     - **2 heavy wooden crates** (the broken crates and the weathered double crate) are part of the rooftop from the start. Rummage each once (search pose + rummage foley) for Timber, Scrap and Cloth; afterwards it stays put, opened and empty (the broken crates show a cleared sprite, the double crate a dusty, rummaged look), still solid scenery. Hovering it reads *"Empty wooden crate (needs an axe to break down — coming soon)"*. Wind never moves or replaces a crate — they're waiting for a future crafted axe.

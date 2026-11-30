@@ -77,10 +77,20 @@ export const BG_SHELTERS: Record<SiteId, MediaEntry> = {
 
 /* ───── Traveler Sprites ───── */
 
-/** Rooftop poses + the downstairs action poses (`reach` high shelves, `peek` low/under things, `fix` hands-on repairs) */
-export type TravelerPose = 'idle' | 'walk' | 'search' | 'sit' | 'sleep' | 'reach' | 'peek' | 'fix';
+/** Rooftop poses (daytime read + night sleep) + downstairs action poses (`reach`, `peek`, `fix`) */
+export type TravelerPose = 'idle' | 'walk' | 'search' | 'sit' | 'sleep' | 'read' | 'reach' | 'peek' | 'fix';
 
-export const TRAVELER_POSES: readonly TravelerPose[] = ['idle', 'walk', 'search', 'sit', 'sleep', 'reach', 'peek', 'fix'];
+export const TRAVELER_POSES: readonly TravelerPose[] = [
+  'idle',
+  'walk',
+  'search',
+  'sit',
+  'sleep',
+  'read',
+  'reach',
+  'peek',
+  'fix',
+];
 
 /** Single-image pose (`walk` is the still stride used when motion is reduced) */
 export function travelerSpriteSrc(gender: TravelerGender, pose: TravelerPose): string {

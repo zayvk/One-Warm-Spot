@@ -36,7 +36,15 @@ import {
 } from '../data/media.ts';
 import { RESOURCE_MAP } from '../data/resources.ts';
 import { getSceneConfig } from '../data/scenes/index.ts';
-import { DEFAULT_TERRACE_SPAWNS, EMPTY_CRATE_NOTICE, withTerraceSpawns } from '../data/scenes/terrace.ts';
+import {
+  DEFAULT_TERRACE_SPAWNS,
+  EMPTY_CRATE_NOTICE,
+  shelterSpotConfig,
+  shouldRenderGroundShadow,
+  TERRACE_SHELTER_SPOTS,
+  withTerraceSpawns,
+  type ShelterSlotId,
+} from '../data/scenes/terrace.ts';
 import { MENDING_PERKS, RECIPES, type Recipe } from '../data/recipes.ts';
 import {
   loadTerraceState,
@@ -146,6 +154,12 @@ export interface SceneStationState {
   barrelReady: boolean;
   /** Which station stands in each flexible build slot */
   slots: SlotAssignments;
+  /** Curated shelter corner currently chosen (`shelter-back-left` / `back-center` / `front-left`) */
+  shelterSlotId: ShelterSlotId;
+  /** Horizontal flip state of the shelter sprite */
+  shelterFlipX: boolean;
+  /** True while player is picking an alternate corner to move the built shelter */
+  movingShelter: boolean;
   /** Current rooftop terrace restoration stage (1–5) */
   terraceStage: TerraceStage;
   /** Remaining uncleared rooftop weeds */
@@ -191,7 +205,7 @@ export type HoverLabelCallback = (label: SceneHoverLabel | null) => void;
 /** The fitted stage rect changed (screen px) — HUD framing and menu anchors follow it */
 export type StageCallback = (stage: StageRect) => void;
 
-export type StationMenuAction = 'primary' | 'sit' | 'extinguish' | 'upgrade';
+export type StationMenuAction = 'primary' | 'sit' | 'extinguish' | 'upgrade' | 'flip' | 'move';
 
 export type StationActionResult = { ok: true } | { ok: false; message: string };
 
@@ -297,6 +311,7 @@ const POSE_HEIGHT_SCALE: Record<TravelerPose, number> = {
   search: 0.72,
   sit: 0.68,
   sleep: 0.36,
+  read: 0.58,
   /* Downstairs action poses (ready for the scavenging rooms) */
   reach: 1.00,
   fix: 1.00,
@@ -304,14 +319,15 @@ const POSE_HEIGHT_SCALE: Record<TravelerPose, number> = {
 };
 
 const POSE_SHADOW: Record<TravelerPose, { rx: number; ry: number; alpha: number }> = {
-  idle: { rx: 0.23, ry: 0.052, alpha: 0.24 },
-  walk: { rx: 0.23, ry: 0.052, alpha: 0.24 },
-  search: { rx: 0.28, ry: 0.058, alpha: 0.22 },
-  sit: { rx: 0.31, ry: 0.062, alpha: 0.20 },
-  sleep: { rx: 0.44, ry: 0.068, alpha: 0.18 },
-  reach: { rx: 0.24, ry: 0.052, alpha: 0.24 },
-  fix: { rx: 0.26, ry: 0.056, alpha: 0.23 },
-  peek: { rx: 0.36, ry: 0.064, alpha: 0.2 },
+  idle: { rx: 0.23, ry: 0.052, alpha: 0.25 },
+  walk: { rx: 0.23, ry: 0.052, alpha: 0.25 },
+  search: { rx: 0.28, ry: 0.058, alpha: 0.24 },
+  sit: { rx: 0.31, ry: 0.062, alpha: 0.24 },
+  sleep: { rx: 0.44, ry: 0.068, alpha: 0.22 },
+  read: { rx: 0.34, ry: 0.064, alpha: 0.25 },
+  reach: { rx: 0.24, ry: 0.052, alpha: 0.25 },
+  fix: { rx: 0.26, ry: 0.056, alpha: 0.24 },
+  peek: { rx: 0.36, ry: 0.064, alpha: 0.22 },
 };
 
 /* 4-frame walk cycle: frames 1 & 3 (indices 0 & 2) are foot contacts */
@@ -410,6 +426,33 @@ function createRadialTexture(): Texture {
     grad.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = grad;
     g.fillRect(0, 0, size, size);
+  }
+  return Texture.from(canvas);
+}
+
+/** Smooth single radial Gaussian-feathered warm-sepia ground shadow texture (zero concentric rings) */
+function createSoftShadowTexture(): Texture {
+  const w = 192;
+  const h = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext('2d');
+  if (g) {
+    g.save();
+    g.translate(w / 2, h / 2);
+    g.scale(w / 2, h / 2);
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grad.addColorStop(0, 'rgba(38, 22, 10, 0.92)');
+    grad.addColorStop(0.28, 'rgba(38, 22, 10, 0.62)');
+    grad.addColorStop(0.55, 'rgba(38, 22, 10, 0.24)');
+    grad.addColorStop(0.8, 'rgba(38, 22, 10, 0.06)');
+    grad.addColorStop(1, 'rgba(38, 22, 10, 0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(0, 0, 1, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
   }
   return Texture.from(canvas);
 }
@@ -530,7 +573,7 @@ const SEARCHED_TINT = 0xcfc5b8;
 interface HotspotNode {
   config: HotspotConfig;
   root: Container;
-  propShadow: Graphics | null;
+  propShadow: Sprite | null;
   propSprite: Sprite | null;
   /** The sprite URL this node should currently show (guards late texture loads) */
   spriteSrc: string;
@@ -563,6 +606,7 @@ interface SceneParticle {
 export class ShelterScene {
   private readonly app: Application;
   private readonly radial: Texture;
+  private readonly softShadow: Texture;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
 
   /* Layers: bg (+ floorHit) → lighting → worldLayer (Y-sorted props & traveler) → warmth/fx → labels */
@@ -591,7 +635,7 @@ export class ShelterScene {
   /* Traveler */
   private readonly travelerNode = new Container();
   private travelerSprite: Sprite | null = null;
-  private travelerShadow: Graphics;
+  private travelerShadow: Sprite;
   private travelerCrossfading = false;
   private currentPose: TravelerPose = 'idle';
   /* Walk-cycle textures for the current traveler (empty until loaded) */
@@ -666,8 +710,10 @@ export class ShelterScene {
   private interactionLock = false;
   private pendingCallback: (() => void) | null = null;
   private sleepMode = false;
-  /** True while resting (napping) on Ground Tarp or inside Patched Cloth Lean-to during day/dusk */
+  /** True while resting (reading) on Ground Tarp or beside the shelter during day/dusk */
   private restingOnShelter = false;
+  /** True while choosing an alternate curated corner spot to relocate a built shelter */
+  private movingShelter = false;
   /** Set when sleeping inside a shelter tier whose texture swaps to a sleeping variant (hides Traveler sprite) */
   private sleepingInShelter: { node: HotspotNode; baseSprite: string } | null = null;
   /** While asleep, sort just above the shelter so the traveler lies on its bedding */
@@ -700,6 +746,7 @@ export class ShelterScene {
   constructor(app: Application, initial: ShelterSceneState) {
     this.app = app;
     this.radial = createRadialTexture();
+    this.softShadow = createSoftShadowTexture();
     this.state = initial;
     const initLighting = PHASE_LIGHTING[initial.dayPhase];
     this.current = cloneLighting(initLighting);
@@ -747,9 +794,10 @@ export class ShelterScene {
     /* Y-sorted world layer */
     this.worldLayer.sortableChildren = true;
 
-    /* Traveler container & shadow (passive/none so props underneath stay clickable) */
+    /* Traveler container & soft feathered contact shadow (passive/none so props underneath stay clickable) */
     this.travelerNode.eventMode = 'none';
-    this.travelerShadow = new Graphics();
+    this.travelerShadow = new Sprite(this.softShadow);
+    this.travelerShadow.anchor.set(0.5, 0.5);
     this.travelerNode.addChild(this.travelerShadow);
     this.worldLayer.addChild(this.travelerNode);
 
@@ -990,7 +1038,13 @@ export class ShelterScene {
     standOffset: { dx: number; dy: number },
     slotId?: string,
   ): void {
-    if (this.sleepMode || this.restingOnShelter || this.sleepingInShelter || this.currentPose === 'sleep') {
+    if (
+      this.sleepMode ||
+      this.restingOnShelter ||
+      this.sleepingInShelter ||
+      this.currentPose === 'sleep' ||
+      this.currentPose === 'read'
+    ) {
       this.wakeUp();
     }
     for (const h of this.hotspots) if (h.hovered) this.onHotspotHover(h, false);
@@ -1050,13 +1104,75 @@ export class ShelterScene {
       return true;
     }
 
+    if (action === 'flip' && stationId === 'shelter') {
+      return this.flipShelter();
+    }
+    if (action === 'move' && stationId === 'shelter') {
+      return this.beginMoveShelter();
+    }
+
     const isRestTurn = hs.config.type === 'sleep' && this.state.dayPhase !== 'night';
     const tier = station.id === 'shelter' ? this.tierOf('shelter') : 0;
-    const useRestSpot = isRestTurn && tier >= 3;
+    const useRestSpot = isRestTurn && tier >= 2;
     this.walkToHotspotAndRun(hs, useRestSpot, () => {
       if (isRestTurn) this.interactRest(hs);
       else this.executeInteraction(hs);
     });
+    return true;
+  }
+
+  /** Flip the Shelter horizontally (Ground Tarp / Patched Cloth Lean-to / Hut) */
+  flipShelter(): boolean {
+    if (this.disposed || this.state.siteId !== 'terrace' || this.tierOf('shelter') === 0) return false;
+    this.terrace.shelterFlipX = !this.terrace.shelterFlipX;
+    saveTerraceState(this.terrace);
+    const shelter = this.sceneConfig?.stations?.find((s) => s.id === 'shelter');
+    const hs = shelter && this.stationHotspot(shelter);
+    if (hs) {
+      hs.config.flipX = this.terrace.shelterFlipX;
+      this.applyHotspotSpriteScale(hs);
+      this.layoutStationGlows(hs);
+    }
+    playSew();
+    this.emitStationState();
+    return true;
+  }
+
+  /** Reveal the 2 alternate curated Shelter spots so the player can relocate their camp */
+  beginMoveShelter(): boolean {
+    if (this.disposed || this.state.siteId !== 'terrace' || this.tierOf('shelter') === 0) return false;
+    this.movingShelter = true;
+    this.syncShelterSpots();
+    this.onNotice?.('Pick another corner marker to move your shelter', '📍');
+    this.emitStationState();
+    this.layout();
+    return true;
+  }
+
+  /** Cancel Shelter move mode if active */
+  cancelMoveShelter(): void {
+    if (!this.movingShelter) return;
+    this.movingShelter = false;
+    this.syncShelterSpots();
+    this.emitStationState();
+  }
+
+  /** Relocate the built Shelter (or pre-build corner) to another curated spot */
+  private moveShelterToSpot(slotId: ShelterSlotId): boolean {
+    if (this.disposed || this.state.siteId !== 'terrace') return false;
+    const spot = shelterSpotConfig(slotId);
+    const shelter = this.sceneConfig?.stations?.find((s) => s.id === 'shelter');
+    const hs = shelter && this.stationHotspot(shelter);
+    if (!shelter || !hs) return false;
+
+    this.terrace.shelterSlotId = spot.id;
+    this.movingShelter = false;
+    saveTerraceState(this.terrace);
+    this.applyStationTier(hs, shelter, this.tierOf('shelter') > 0);
+    this.syncShelterSpots();
+    this.refreshStationLabels();
+    this.emitStationState();
+    if (this.tierOf('shelter') > 0) playBuild();
     return true;
   }
 
@@ -1160,6 +1276,7 @@ export class ShelterScene {
     this.app.destroy({ removeView: true }, { children: true, texture: false, textureSource: false });
     this.propHarmonyFilter.destroy();
     this.radial.destroy(true);
+    this.softShadow.destroy(true);
   }
 
   private after(ms: number, fn: () => void): void {
@@ -1392,23 +1509,18 @@ export class ShelterScene {
       this.travelerSprite.position.set(0, 0);
     }
 
-    /* Three-part ground contact shadow: directional sunlit cast + base occlusion + tight boot-contact line */
+    /* Single feathered radial warm-sepia contact shadow tucked under the Traveler */
     const fromSh = POSE_SHADOW[fromPose];
     const toSh = POSE_SHADOW[this.currentPose];
     const rx = baseStandingHeight * lerp(fromSh.rx, toSh.rx, shadowBlend);
     const ry = baseStandingHeight * lerp(fromSh.ry, toSh.ry, shadowBlend);
     const alpha = lerp(fromSh.alpha, toSh.alpha, shadowBlend);
-    this.travelerShadow.clear();
-    this.travelerShadow
-      .ellipse(rx * 0.28, ry * 0.35, rx * 1.18, ry * 1.12)
-      .fill({ color: 0x2a1b0d, alpha: alpha * 0.56 });
-    this.travelerShadow
-      .ellipse(0, 0.5, rx * 0.92, ry * 0.85)
-      .fill({ color: 0x1e1207, alpha: alpha * 0.96 });
-    this.travelerShadow
-      .ellipse(0, 0, rx * 0.68, Math.max(1.5, ry * 0.44))
-      .fill({ color: 0x140b04, alpha: Math.min(0.46, alpha * 1.85) });
-    this.travelerShadow.position.set(0, 0);
+    const shW = rx * 2.15;
+    const shH = ry * 2.25;
+    this.travelerShadow.width = shW;
+    this.travelerShadow.height = shH;
+    this.travelerShadow.alpha = Math.min(0.3, Math.max(0.22, alpha));
+    this.travelerShadow.position.set(0, -Math.max(1, shH * 0.08));
   }
 
   private setPose(pose: TravelerPose): void {
@@ -1442,19 +1554,20 @@ export class ShelterScene {
 
     const slot = cfg.type === 'slot' ? this.sceneConfig?.buildSlots?.find((s) => s.id === cfg.id) : undefined;
 
-    /* Stations & build slots get a floor blueprint (shown while empty) beneath their sprite */
+    /* Stations, build slots & Shelter spots get a compact floor marker while empty */
     let blueprint: Graphics | null = null;
-    if (cfg.station || slot) {
+    if (cfg.station || slot || cfg.type === 'shelter-spot') {
       blueprint = new Graphics();
       blueprint.eventMode = 'none';
       blueprint.visible = false;
       root.addChild(blueprint);
     }
 
-    let propShadow: Graphics | null = null;
+    let propShadow: Sprite | null = null;
     let propSprite: Sprite | null = null;
     if (cfg.propSprite || cfg.station || slot) {
-      propShadow = new Graphics();
+      propShadow = new Sprite(this.softShadow);
+      propShadow.anchor.set(0.5, 0.5);
       propShadow.eventMode = 'none';
       propShadow.visible = false;
       root.addChild(propShadow);
@@ -1569,7 +1682,7 @@ export class ShelterScene {
     }
     switch (station.id) {
       case 'shelter':
-        return this.state.dayPhase === 'night' ? 'Sleep until morning' : 'Rest by shelter';
+        return this.state.dayPhase === 'night' ? 'Sleep until morning' : 'Rest & read';
       case 'firepit':
         /* Opens a menu (light / sit / extinguish / upgrade), so just name the spot */
         return 'Fire pit';
@@ -1632,7 +1745,7 @@ export class ShelterScene {
   private isHotspotInteractive(node: HotspotNode): boolean {
     const t = node.config.type;
     if (t === 'searchable' && node.interacted && node.config.cleanableWhenSearched) return true;
-    return !node.interacted || !!node.config.station || t === 'slot' || t === 'sleep' || t === 'firepit' || t === 'door';
+    return !node.interacted || !!node.config.station || t === 'slot' || t === 'shelter-spot' || t === 'sleep' || t === 'firepit' || t === 'door';
   }
 
   private setHotspotLabel(node: HotspotNode, text: string): void {
@@ -1720,19 +1833,36 @@ export class ShelterScene {
   }
 
   private drawBlueprint(node: HotspotNode): number {
-    if (!node.blueprint) return 24;
+    if (!node.blueprint) return 22;
     const { width: SW, height: SH } = this.stage;
-    const footprint = this.stationOf(node)?.tiers[0]?.collider ?? node.slot?.collider;
-    const rx = Math.max(16, (footprint?.rx ?? 0.03) * SW * 1.15);
-    const ry = Math.max(7, (footprint?.ry ?? 0.02) * SH * 1.35);
+    const scale = Math.max(0.75, Math.min(1.15, Math.min(SW / 1376, SH / 768)));
+    const rx = Math.round(21 * scale);
+    const ry = Math.round(10.5 * scale);
+    const active = node.hovered;
     node.blueprint.clear();
     node.blueprint
       .ellipse(0, 0, rx, ry)
-      .fill({ color: 0xfff6e0, alpha: node.hovered ? 0.24 : 0.16 })
-      .stroke({ color: 0xfff2cc, width: node.hovered ? 2.1 : 1.8, alpha: node.hovered ? 0.98 : 0.68 });
-    node.blueprint.rect(-6, -1.2, 12, 2.4).fill({ color: 0xfffcf6, alpha: node.hovered ? 1 : 0.9 });
-    node.blueprint.rect(-1.2, -6, 2.4, 12).fill({ color: 0xfffcf6, alpha: node.hovered ? 1 : 0.9 });
-    return rx;
+      .fill({ color: 0xfbf0d8, alpha: active ? 0.24 : 0.14 });
+
+    /* Compact warm dashed ring instead of a large heavy solid outline */
+    const dashes = 10;
+    const dashSpan = (Math.PI * 2) / dashes;
+    for (let i = 0; i < dashes; i++) {
+      const a0 = i * dashSpan + 0.08;
+      const a1 = a0 + dashSpan * 0.56;
+      const steps = 4;
+      node.blueprint.moveTo(Math.cos(a0) * rx, Math.sin(a0) * ry);
+      for (let s = 1; s <= steps; s++) {
+        const a = a0 + ((a1 - a0) * s) / steps;
+        node.blueprint.lineTo(Math.cos(a) * rx, Math.sin(a) * ry);
+      }
+    }
+    node.blueprint.stroke({ color: 0xfff3d4, width: active ? 1.9 : 1.5, alpha: active ? 0.96 : 0.7 });
+
+    /* Subtle center `+` glyph */
+    node.blueprint.rect(-5, -1, 10, 2).fill({ color: 0xfffcf4, alpha: active ? 1 : 0.88 });
+    node.blueprint.rect(-1, -5, 2, 10).fill({ color: 0xfffcf4, alpha: active ? 1 : 0.88 });
+    return rx + 4;
   }
 
   private emitStationMenu(stationId: StationId, hs: HotspotNode): void {
@@ -1775,10 +1905,17 @@ export class ShelterScene {
 
     const cfg = node.config;
     const isSleepTurn = cfg.type === 'sleep' && !useRestSpot;
-    const offset = useRestSpot ? (cfg.restOffset ?? { dx: 0.085, dy: 0.035 }) : cfg.standOffset;
+    const shelterTier = cfg.station === 'shelter' ? this.tierOf('shelter') : 0;
+    /* Ground Tarp Day Rest & Night Sleep sit directly on top of the tarp center */
+    const tarpCenterRest = cfg.type === 'sleep' && shelterTier === 1 && !useRestSpot;
+    const offset = tarpCenterRest
+      ? { dx: 0, dy: -0.008 }
+      : useRestSpot
+        ? (cfg.restOffset ?? { dx: 0.088, dy: 0.036 })
+        : cfg.standOffset;
     const rawX = cfg.position.x + (offset?.dx ?? 0);
     const rawY = cfg.position.y + (offset?.dy ?? 0.04);
-    /* Only actual sleeping enters the shelter's collider; resting sits beside it */
+    /* Only actual sleeping / tarp reading enters the shelter's collider; lean-to/hut rest sits beside it */
     const standPos = this.clampFloorTarget(rawX, rawY, isSleepTurn ? node : undefined);
 
     this.onHotspotHover(node, false);
@@ -1816,6 +1953,25 @@ export class ShelterScene {
     }
     if (!this.isHotspotInteractive(node)) return;
 
+    /* Curated Shelter placement / relocation corners */
+    if (node.config.type === 'shelter-spot') {
+      const targetSpot = node.config.id as ShelterSlotId;
+      if (this.tierOf('shelter') === 0) {
+        this.moveShelterToSpot(targetSpot);
+        const shelterHs = this.hotspots.find((h) => h.config.station === 'shelter');
+        if (shelterHs) this.emitStationMenu('shelter', shelterHs);
+      } else if (this.movingShelter) {
+        this.moveShelterToSpot(targetSpot);
+      }
+      return;
+    }
+
+    if (this.movingShelter) {
+      this.movingShelter = false;
+      this.syncShelterSpots();
+      this.emitStationState();
+    }
+
     /* Empty build slot: choose which station goes here */
     if (node.config.type === 'slot') {
       this.emitSlotMenu(node);
@@ -1845,7 +2001,8 @@ export class ShelterScene {
       const hasUpgrade = nextUnlockedStationTier(station, tier, this.stageForBackdrop()) !== null;
       const hasStageLockedUpgrade = nextStationTier(station, tier) !== null && !hasUpgrade;
       const hasMultipleFireActions = station.id === 'firepit' && this.fireLit;
-      if (hasUpgrade || hasStageLockedUpgrade || hasMultipleFireActions) {
+      const alwaysShowMenu = station.id === 'shelter';
+      if (alwaysShowMenu || hasUpgrade || hasStageLockedUpgrade || hasMultipleFireActions) {
         this.emitStationMenu(station.id, node);
         return;
       }
@@ -1864,7 +2021,7 @@ export class ShelterScene {
     }
 
     const isRestTurn = node.config.type === 'sleep' && this.state.dayPhase !== 'night';
-    const useRestSpot = isRestTurn && this.tierOf('shelter') >= 3;
+    const useRestSpot = isRestTurn && this.tierOf('shelter') >= 2;
     this.walkToHotspotAndRun(node, useRestSpot, () => {
       if (isRestTurn) this.interactRest(node);
       else this.executeInteraction(node);
@@ -2219,17 +2376,15 @@ export class ShelterScene {
     this.setPose('sleep');
   }
 
+  /** Daytime / Dusk Rest at the Shelter: sit cross-legged reading beside or on the tarp (never sleep pose) */
   private interactRest(node: HotspotNode): void {
-    const tier = this.tierOf('shelter');
-    if (tier > 0 && tier <= 2) {
-      this.restingOnShelter = true;
-      this.sleepZ = node.root.zIndex + 1;
-      this.enterShelterSleepVisual(node);
-    } else {
-      this.travelerFlipped = false;
-      this.layoutTraveler();
-      this.setPose('sit');
-    }
+    this.restingOnShelter = true;
+    this.sleepingInShelter = null;
+    this.travelerNode.visible = true;
+    this.sleepZ = this.tierOf('shelter') === 1 ? node.root.zIndex + 1 : null;
+    this.travelerFlipped = this.tierOf('shelter') === 1 ? this.terrace.shelterFlipX : false;
+    this.layoutTraveler();
+    this.setPose('read');
     playRestSfx();
     this.onRest?.();
 
@@ -2341,10 +2496,39 @@ export class ShelterScene {
       planterReady: this.terrace.planterReady,
       barrelReady: this.terrace.barrelReady,
       slots: { ...this.terrace.slotAssignments },
+      shelterSlotId: this.terrace.shelterSlotId,
+      shelterFlipX: this.terrace.shelterFlipX,
+      movingShelter: this.movingShelter,
       terraceStage: this.terrace.terraceStage,
       remainingWeeds: countRemainingWeeds(this.terrace.spawns, this.terrace.clearedWeeds),
       remainingCardboard: countRemainingCardboard(this.terrace.spawns),
     });
+  }
+
+  /** Sync visibility & labels of the 3 curated Shelter placement corners */
+  private syncShelterSpots(): void {
+    if (this.state.siteId !== 'terrace') return;
+    const shelterTier = this.tierOf('shelter');
+    const showAllUnbuilt = shelterTier === 0;
+    const showRelocate = shelterTier > 0 && this.movingShelter;
+
+    for (const spot of TERRACE_SHELTER_SPOTS) {
+      const node = this.hotspots.find((h) => h.config.id === spot.id);
+      if (!node) continue;
+      const visible = showAllUnbuilt || (showRelocate && spot.id !== this.terrace.shelterSlotId);
+      node.root.visible = visible;
+      node.root.eventMode = visible ? 'static' : 'none';
+      if (node.blueprint) node.blueprint.visible = visible;
+      node.labelText = showRelocate ? `Move shelter here — ${spot.label}` : `Build Ground Tarp — ${spot.label}`;
+    }
+
+    const shelterHs = this.hotspots.find((h) => h.config.station === 'shelter');
+    if (shelterHs) {
+      const builtVisible = shelterTier > 0;
+      shelterHs.root.visible = builtVisible;
+      shelterHs.root.eventMode = builtVisible ? 'static' : 'none';
+      if (shelterHs.blueprint) shelterHs.blueprint.visible = false;
+    }
   }
 
   /**
@@ -2356,27 +2540,40 @@ export class ShelterScene {
     for (const g of hs.glows) g.sprite.destroy();
     hs.glows = [];
 
+    const shelterSpot = station.id === 'shelter' ? shelterSpotConfig(this.terrace.shelterSlotId) : null;
+    const position = shelterSpot ? shelterSpot.position : hs.config.position;
+    const flipX = station.id === 'shelter' ? this.terrace.shelterFlipX : hs.config.flipX;
+
     if (!cfg) {
       hs.config = {
         ...hs.config,
+        position,
+        flipX,
         propSprite: '',
         propScale: undefined,
         collider: undefined,
-        standOffset: station.buildStandOffset ?? hs.config.standOffset,
+        standOffset: shelterSpot ? shelterSpot.standOffset : (station.buildStandOffset ?? hs.config.standOffset),
+        restOffset: shelterSpot ? shelterSpot.restOffset : hs.config.restOffset,
       };
       hs.spriteSrc = '';
       if (hs.propSprite) hs.propSprite.visible = false;
       if (hs.propShadow) hs.propShadow.visible = false;
-      if (hs.blueprint) hs.blueprint.visible = true;
+      if (hs.blueprint) hs.blueprint.visible = station.id !== 'shelter';
     } else {
       hs.config = {
         ...hs.config,
+        position,
+        flipX,
         propSprite: cfg.sprite,
         propScale: cfg.propScale,
         collider: cfg.collider,
-        /* A build slot keeps its own stand spot whatever station stands there */
-        standOffset: hs.slot ? hs.slot.standOffset : (cfg.standOffset ?? hs.config.standOffset),
-        restOffset: cfg.restOffset ?? hs.config.restOffset,
+        /* A build slot keeps its own stand spot; Shelter spots tailor stand/rest sides to their wall */
+        standOffset: hs.slot
+          ? hs.slot.standOffset
+          : shelterSpot
+            ? shelterSpot.standOffset
+            : (cfg.standOffset ?? hs.config.standOffset),
+        restOffset: shelterSpot ? shelterSpot.restOffset : (cfg.restOffset ?? hs.config.restOffset),
       };
       if (hs.blueprint) hs.blueprint.visible = false;
       if (hs.propSprite) hs.propSprite.visible = true;
@@ -2399,6 +2596,8 @@ export class ShelterScene {
         hs.glows.push({ sprite, anchor });
       }
     }
+
+    if (station.id === 'shelter') this.syncShelterSpots();
 
     /* A bigger fire pit crackles fuller right away if it's already lit */
     if (station.id === 'firepit' && this.fireLit) {
@@ -2744,12 +2943,17 @@ export class ShelterScene {
 
   private handleFloorPointerDown = (event: { global: { x: number; y: number } }): void => {
     if (this.interactionLock || !this.entryDone) return;
+    if (this.movingShelter) {
+      this.movingShelter = false;
+      this.syncShelterSpots();
+      this.emitStationState();
+    }
     const { x: nx, y: ny } = this.toNorm(event.global.x, event.global.y);
 
     const area = this.sceneConfig?.walkableArea ?? FALLBACK_WALK_AREA;
     if (nx < area.xMin || nx > area.xMax || ny < area.yMin || ny > area.yMax) return;
 
-    if (this.sleepMode || this.restingOnShelter || this.sleepingInShelter || this.currentPose === 'sleep') {
+    if (this.sleepMode || this.restingOnShelter || this.sleepingInShelter || this.currentPose === 'sleep' || this.currentPose === 'read') {
       this.wakeUp();
       this.setPose('idle');
     }
@@ -2846,6 +3050,7 @@ export class ShelterScene {
       if (hs) this.applyStationTier(hs, station, false);
     }
     this.refreshStationLabels();
+    this.syncShelterSpots();
   }
 
   /* ── Layout ── */
@@ -3334,25 +3539,23 @@ export class ShelterScene {
   private layoutHotspotShadow(node: HotspotNode, propW: number): void {
     const sh = node.propShadow;
     if (!sh) return;
-    if (!node.propSprite?.visible || node.propSprite.alpha <= 0.02) {
+    const stationTier = node.config.station ? this.tierOf(node.config.station) : 0;
+    if (
+      !node.propSprite?.visible ||
+      node.propSprite.alpha <= 0.02 ||
+      !shouldRenderGroundShadow(node.config, stationTier)
+    ) {
       sh.visible = false;
       return;
     }
-    const castX = Math.max(4, propW * 0.11);
-    const castY = Math.max(1.5, propW * 0.024);
-    const rxCast = Math.max(14, propW * 0.48);
-    const ryCast = Math.max(4, propW * 0.088);
-    const rxBase = Math.max(10, propW * 0.37);
-    const ryBase = Math.max(2.8, propW * 0.052);
-    const rxContact = Math.max(8, propW * 0.29);
-    const ryContact = Math.max(1.6, propW * 0.025);
-    sh.clear();
-    /* Soft directional cast matching rooftop sunlight + grounding base occlusion + tight base-contact seam */
-    sh.ellipse(castX, castY, rxCast, ryCast).fill({ color: 0x2a1b0d, alpha: 0.14 });
-    sh.ellipse(0, 0.5, rxBase, ryBase).fill({ color: 0x1e1207, alpha: 0.28 });
-    sh.ellipse(0, 0, rxContact, ryContact).fill({ color: 0x150c04, alpha: 0.42 });
+    /* One feathered warm-sepia radial shadow ellipse tucked cleanly at the object's ground line */
+    const shW = Math.max(24, propW * 0.92);
+    const shH = Math.max(8, propW * 0.16);
+    sh.width = shW;
+    sh.height = shH;
+    sh.position.set(0, -Math.max(1, shH * 0.14));
     sh.visible = true;
-    sh.alpha = node.propSprite.alpha;
+    sh.alpha = node.propSprite.alpha * 0.28;
   }
 
   private computeAmbientRgb(overcast: number): RGB {

@@ -38,6 +38,8 @@ export interface ShelterCanvasHandle {
   requestBuild: (stationId: string) => boolean;
   /** Execute a contextual action from the in-world PropActionMenu */
   performStationAction: (stationId: string, action: StationMenuAction) => boolean;
+  /** Cancel shelter corner relocation highlight */
+  cancelMoveShelter: () => void;
   /** Walk to a container hotspot and run Search or Clean */
   performContainerAction: (hotspotId: string, action: 'search' | 'clean') => boolean;
   /** Advance the rooftop terrace restoration stage beneath existing structures */
@@ -128,6 +130,7 @@ export default function ShelterCanvas({
     requestBuild: (id: string) => sceneRef.current?.requestBuild(id) ?? false,
     performStationAction: (id: string, action: StationMenuAction) =>
       sceneRef.current?.performStationAction(id, action) ?? false,
+    cancelMoveShelter: () => sceneRef.current?.cancelMoveShelter(),
     performContainerAction: (hotspotId: string, action: 'search' | 'clean') =>
       sceneRef.current?.performContainerAction(hotspotId, action) ?? false,
     restoreTerraceStage: (nextStage: TerraceStage = 2) =>

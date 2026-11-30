@@ -1,7 +1,7 @@
 /* ───── Multi-tier stations: pure tier, harvest, sleep, perk & cooking rules ───── */
 
-import type { ResourceId, Weather } from '../types/game.ts';
-import type { TerraceStage } from '../data/media.ts';
+import type { DayPhase, ResourceId, Weather } from '../types/game.ts';
+import type { TerraceStage, TravelerPose } from '../data/media.ts';
 import type { StationConfig, StationId, StationTierConfig } from '../data/scenes/types.ts';
 import type { MendingPerk, Recipe } from '../data/recipes.ts';
 import { RESOURCE_MAP } from '../data/resources.ts';
@@ -97,6 +97,15 @@ export function sleepComfort(shelterTier: number, perks: readonly string[]): Sle
     staminaTarget: Math.min(MAX_VITALITY, base + (perks.includes('warm-sheets') ? 10 : 0)),
     strengthLoss: tier >= 4 ? 5 : SLEEP_STRENGTH_DECAY,
   };
+}
+
+/**
+ * Shelter traveler pose by time of day:
+ * - Day / Dusk (`Rest`): sits cross-legged reading an open book (`read`)
+ * - Night (`Sleep`): sleeps in sleeping bag / lean-to (`sleep`)
+ */
+export function shelterRestPose(dayPhase: DayPhase): Extract<TravelerPose, 'read' | 'sleep'> {
+  return dayPhase === 'night' ? 'sleep' : 'read';
 }
 
 /** Mended Work Gloves make gathering ~30% lighter on Stamina */

@@ -66,12 +66,16 @@ describe('milestone unlocks', () => {
     expect(getUnlockedSiteIds(emptyStats())).toEqual(starters);
   });
 
-  it('keeps “coming soon” shelters locked no matter how far the player gets', () => {
+  it('keeps “coming soon” and Challenge Mode shelters locked so only Old Apartment Terrace is playable', () => {
     const maxed = { maxDaysSurvived: 999, totalUpgradesBuilt: 999, totalExpansionsBuilt: 999 };
     const unlocked = getUnlockedSiteIds(maxed);
     expect(unlocked).not.toContain('pipe');
     expect(unlocked).not.toContain('tree');
-    expect(findNewUnlocks(maxed, []).map((s) => s.id)).not.toContain('pipe');
+    expect(unlocked).not.toContain('cave');
+    expect(unlocked).not.toContain('bunker');
+    expect(unlocked).not.toContain('beachhouse');
+    expect(unlocked).not.toContain('island');
+    expect(findNewUnlocks(maxed, []).map((s) => s.id)).not.toContain('island');
   });
 
   it('counts days survived as day − 1', () => {
@@ -82,18 +86,18 @@ describe('milestone unlocks', () => {
   it.each([
     [{ maxDaysSurvived: 6 }, []],
     [{ maxDaysSurvived: 7 }, ['countryhouse']],
-    [{ maxDaysSurvived: 10 }, ['countryhouse', 'cave']],
-    [{ maxDaysSurvived: 14 }, ['countryhouse', 'cave', 'beachhouse']],
+    [{ maxDaysSurvived: 10 }, ['countryhouse']],
+    [{ maxDaysSurvived: 14 }, ['countryhouse']],
     [{ totalUpgradesBuilt: 2 }, ['farmhouse']],
-    [{ totalUpgradesBuilt: 4 }, ['farmhouse', 'island']],
-    [{ totalExpansionsBuilt: 1 }, ['bunker']],
+    [{ totalUpgradesBuilt: 4 }, ['farmhouse']],
+    [{ totalExpansionsBuilt: 1 }, []],
   ] as [Partial<PlayerStats>, string[]][])('%j unlocks %j', (partial, expected) => {
     expect(getUnlockedSiteIds({ ...emptyStats(), ...partial })).toEqual([...starters, ...expected]);
   });
 
-  it('announces each newly reached shelter only once', () => {
+  it('announces each newly reached Cozy milestone shelter only once', () => {
     const stats = { ...emptyStats(), totalUpgradesBuilt: 4 };
-    expect(findNewUnlocks(stats, []).map((s) => s.id)).toEqual(['farmhouse', 'island']);
-    expect(findNewUnlocks(stats, ['farmhouse']).map((s) => s.id)).toEqual(['island']);
+    expect(findNewUnlocks(stats, []).map((s) => s.id)).toEqual(['farmhouse']);
+    expect(findNewUnlocks(stats, ['farmhouse']).map((s) => s.id)).toEqual([]);
   });
 });

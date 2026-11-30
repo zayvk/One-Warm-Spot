@@ -12,6 +12,7 @@ import {
   phaseStrengthDecay,
   planterHarvest,
   recipeBlocker,
+  shelterRestPose,
   sleepComfort,
   stationTierConfig,
   strengthDriftFactor,
@@ -27,7 +28,8 @@ import {
   PHASE_STRENGTH_DECAY,
   WEED_STAMINA_COST,
 } from '../dayCycle.ts';
-import { TERRACE_STATIONS } from '../../data/scenes/terrace.ts';
+import { shouldRenderGroundShadow, TERRACE_SHELTER_SPOTS, TERRACE_STATIONS } from '../../data/scenes/terrace.ts';
+import { travelerSpriteSrc } from '../../data/media.ts';
 import { MENDING_PERKS, RECIPES } from '../../data/recipes.ts';
 import type { ResourceId } from '../../types/game.ts';
 
@@ -260,5 +262,28 @@ describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
     expect(terraceStage2Checklist(readyInput, readyCost).every((i) => i.done)).toBe(true);
     expect(canUpgradeTerraceStage(readyInput, empty)).toBe(false);
     expect(canUpgradeTerraceStage({ ...readyInput, terraceStage: 2 }, readyCost)).toBe(false);
+  });
+
+  it('separates daytime reading rest (`read`) from night sleep (`sleep`) and registers reading sprites', () => {
+    expect(shelterRestPose('day')).toBe('read');
+    expect(shelterRestPose('dusk')).toBe('read');
+    expect(shelterRestPose('night')).toBe('sleep');
+    expect(travelerSpriteSrc('male', 'read')).toContain('male-read.webp');
+    expect(travelerSpriteSrc('female', 'read')).toContain('female-read.webp');
+  });
+
+  it('renders zero ground drop shadow on flat ground props and soft shadows on standing props', () => {
+    expect(shouldRenderGroundShadow({ type: 'weeds' }, 0)).toBe(false);
+    expect(shouldRenderGroundShadow({ type: 'sleep', station: 'shelter' }, 1)).toBe(false);
+    expect(shouldRenderGroundShadow({ type: 'firepit', station: 'firepit' }, 1)).toBe(false);
+
+    expect(shouldRenderGroundShadow({ type: 'sleep', station: 'shelter' }, 2)).toBe(true);
+    expect(shouldRenderGroundShadow({ type: 'firepit', station: 'firepit' }, 2)).toBe(true);
+    expect(shouldRenderGroundShadow({ type: 'searchable' }, 0)).toBe(true);
+    expect(TERRACE_SHELTER_SPOTS.map((s) => s.id)).toEqual([
+      'shelter-back-left',
+      'shelter-back-center',
+      'shelter-front-left',
+    ]);
   });
 });

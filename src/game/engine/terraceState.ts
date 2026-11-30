@@ -1,6 +1,7 @@
 /* ───── Terrace In-Scene State (localStorage `ows_terrace_state`) ───── */
 
 import {
+  DEFAULT_SHELTER_SLOT_ID,
   DEFAULT_TERRACE_SPAWNS,
   LEGACY_DEFAULT_BOX_IDS,
   TERRACE_BOX_IDS,
@@ -13,6 +14,8 @@ import {
   TERRACE_WEED_VARIANTS,
   isCardboardId,
   isCrateId,
+  isShelterSlotId,
+  type ShelterSlotId,
   type TerracePropSpawn,
   type TerracePropVariant,
   type TerraceSpawns,
@@ -65,6 +68,10 @@ export interface TerraceState {
   craftedPerks: string[];
   /** Which station stands in each flexible build slot (`null` = empty) */
   slotAssignments: SlotAssignments;
+  /** Which curated rooftop corner hosts the Shelter (default `shelter-back-left`) */
+  shelterSlotId: ShelterSlotId;
+  /** Whether the Shelter sprite is flipped horizontally (`false` = default orientation) */
+  shelterFlipX: boolean;
   /** This run's box & weed layout; `null` = hand-placed defaults (older saves) */
   spawns: TerraceSpawns | null;
   /** Downstairs scavenging spots completed/repaired right now (e.g. `f3-fusebox`) */
@@ -125,6 +132,8 @@ export function emptyTerraceState(spawns: TerraceSpawns | null = null): TerraceS
     barrelReady: false,
     craftedPerks: [],
     slotAssignments: emptySlotAssignments(),
+    shelterSlotId: DEFAULT_SHELTER_SLOT_ID,
+    shelterFlipX: false,
     spawns,
     repairedSpots: [],
     failedTodaySpots: [],
@@ -239,6 +248,8 @@ const isTerraceStage = (v: unknown): v is TerraceStage =>
 function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): TerraceState | null {
   if (strict) {
     if (obj.terraceStage !== undefined && !isTerraceStage(obj.terraceStage)) return null;
+    if (obj.shelterSlotId !== undefined && !isShelterSlotId(obj.shelterSlotId)) return null;
+    if (obj.shelterFlipX !== undefined && typeof obj.shelterFlipX !== 'boolean') return null;
     if (typeof obj.fireLit !== 'boolean') return null;
     if (!isStringList(obj.searchedBoxes) || !isStringList(obj.clearedWeeds)) return null;
     if (obj.builtProps !== undefined && !isStringList(obj.builtProps)) return null;
@@ -254,6 +265,8 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
 
   const state = emptyTerraceState(null);
   if (isTerraceStage(obj.terraceStage)) state.terraceStage = obj.terraceStage;
+  if (isShelterSlotId(obj.shelterSlotId)) state.shelterSlotId = obj.shelterSlotId;
+  if (typeof obj.shelterFlipX === 'boolean') state.shelterFlipX = obj.shelterFlipX;
   state.fireLit = Boolean(obj.fireLit);
   const rawSearched = Array.isArray(obj.searchedBoxes)
     ? stringList(obj.searchedBoxes)

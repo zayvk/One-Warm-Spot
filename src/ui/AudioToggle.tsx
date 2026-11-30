@@ -97,6 +97,18 @@ export default function AudioToggle() {
     <div ref={containerRef} className="ows-hud-corner" data-hud-top="">
       <button
         type="button"
+        onClick={handleToggleMute}
+        onMouseEnter={playHover}
+        aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+        aria-pressed={muted}
+        title={muted ? 'Unmute audio' : 'Mute audio'}
+        className="ows-icon-btn"
+      >
+        <SpeakerIcon muted={muted} />
+      </button>
+
+      <button
+        type="button"
         onClick={handleToggleSettings}
         onMouseEnter={playHover}
         aria-label="Open settings"
@@ -106,18 +118,6 @@ export default function AudioToggle() {
         className="ows-icon-btn"
       >
         <SettingsIcon />
-      </button>
-
-      <button
-        type="button"
-        onClick={handleToggleMute}
-        onMouseEnter={playHover}
-        aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-        aria-pressed={muted}
-        title={muted ? 'Unmute audio' : 'Mute audio'}
-        className="ows-icon-btn"
-      >
-        <SpeakerIcon muted={muted} />
       </button>
 
       {settingsOpen && <SettingsPopover onClose={() => setSettingsOpen(false)} />}

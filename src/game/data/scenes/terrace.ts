@@ -218,15 +218,15 @@ export function terraceVariantConfig(v: TerracePropVariant): TerracePropVariantC
 
 /** Hand-placed layout (used for saves from before randomized placement), composed around the station zones */
 export const DEFAULT_TERRACE_SPAWNS: TerraceSpawns = {
-  'crate-1': { x: 0.594, y: 0.825, variant: 'woodcrate-1', scale: 1.04, flipX: false },
-  'crate-2': { x: 0.731, y: 0.855, variant: 'woodcrate-2', scale: 1.06, flipX: false },
-  'cardboard-1': { x: 0.436, y: 0.85, variant: 'cardboard-1', scale: 1.05, flipX: true },
-  'weeds-1': { x: 0.656, y: 0.767, variant: 'weeds-3', scale: 1.04, flipX: true },
-  'weeds-2': { x: 0.823, y: 0.835, variant: 'weeds-2', scale: 1, flipX: true },
-  'weeds-3': { x: 0.552, y: 0.623, variant: 'weeds-2', scale: 0.96, flipX: true },
-  'weeds-4': { x: 0.285, y: 0.752, variant: 'weeds-1', scale: 0.94, flipX: true },
-  'weeds-5': { x: 0.341, y: 0.848, variant: 'weeds-3', scale: 1, flipX: false },
-  'weeds-6': { x: 0.525, y: 0.827, variant: 'weeds-1', scale: 1.02, flipX: false },
+  'crate-1': { x: 0.59, y: 0.825, variant: 'woodcrate-1', scale: 1.04, flipX: false },
+  'crate-2': { x: 0.76, y: 0.848, variant: 'woodcrate-2', scale: 1.04, flipX: false },
+  'cardboard-1': { x: 0.455, y: 0.85, variant: 'cardboard-1', scale: 1.04, flipX: true },
+  'weeds-1': { x: 0.68, y: 0.78, variant: 'weeds-3', scale: 1.02, flipX: true },
+  'weeds-2': { x: 0.842, y: 0.842, variant: 'weeds-2', scale: 1, flipX: true },
+  'weeds-3': { x: 0.64, y: 0.655, variant: 'weeds-2', scale: 0.96, flipX: true },
+  'weeds-4': { x: 0.32, y: 0.71, variant: 'weeds-1', scale: 0.94, flipX: true },
+  'weeds-5': { x: 0.37, y: 0.845, variant: 'weeds-3', scale: 0.98, flipX: false },
+  'weeds-6': { x: 0.52, y: 0.848, variant: 'weeds-1', scale: 1.0, flipX: false },
 };
 
 /** Box or weed hotspot for a spawn; the traveler stands on the open-floor side */
@@ -270,32 +270,88 @@ export function withTerraceSpawns(base: ShelterSceneConfig, spawns: TerraceSpawn
 /* ── Fixed structures & flexible build slots ── */
 
 /*
- * Composed in three zones so the middle of the rooftop stays open:
- * Living & Mending nook (back-left parapet), the Central Hearth, and a
- * Cooking & Utility line (back-right parapet against the stairwell).
- * The shelter, fire pit and stairwell door are fixed; the four build slots
- * host whichever of the farm, barrel, grill and sewing kit the player places there.
+ * Composed around natural perimeter spots so the courtyard middle stays clear:
+ * 3 curated Shelter corners along the parapets, the Central Hearth, the stairwell door,
+ * and 4 Stage 2 flexible build slots clear of every Shelter corner.
  */
 const FIREPIT_POS = { x: 0.49, y: 0.72 };
 const FIREPIT_STAND = { dx: -0.058, dy: 0.015 };
-/** Shelter tucked into the back-left corner, sheltered by the brick wall */
-const SHED_POS = { x: 0.3, y: 0.56 };
+/** Curated natural corners / walls where the player can place or move the Shelter */
+export type ShelterSlotId = 'shelter-back-left' | 'shelter-back-center' | 'shelter-front-left';
+
+export interface ShelterSpotConfig {
+  id: ShelterSlotId;
+  label: string;
+  position: { x: number; y: number };
+  standOffset: { dx: number; dy: number };
+  restOffset: { dx: number; dy: number };
+  defaultFlipX: boolean;
+}
+
+export const TERRACE_SHELTER_SPOTS: readonly ShelterSpotConfig[] = [
+  {
+    id: 'shelter-back-left',
+    label: 'Back-Left Parapet Corner',
+    position: { x: 0.28, y: 0.565 },
+    standOffset: { dx: 0.08, dy: 0.03 },
+    restOffset: { dx: 0.088, dy: 0.036 },
+    defaultFlipX: false,
+  },
+  {
+    id: 'shelter-back-center',
+    label: 'Back-Center Parapet Wall',
+    position: { x: 0.455, y: 0.545 },
+    standOffset: { dx: 0.015, dy: 0.048 },
+    restOffset: { dx: 0.09, dy: 0.038 },
+    defaultFlipX: false,
+  },
+  {
+    id: 'shelter-front-left',
+    label: 'Front-Left Brick Corner',
+    position: { x: 0.22, y: 0.785 },
+    standOffset: { dx: 0.085, dy: 0.008 },
+    restOffset: { dx: 0.095, dy: 0.015 },
+    defaultFlipX: false,
+  },
+];
+
+export const DEFAULT_SHELTER_SLOT_ID: ShelterSlotId = 'shelter-back-left';
+
+export function isShelterSlotId(v: unknown): v is ShelterSlotId {
+  return TERRACE_SHELTER_SPOTS.some((s) => s.id === v);
+}
+
+export function shelterSpotConfig(id?: string | null): ShelterSpotConfig {
+  return TERRACE_SHELTER_SPOTS.find((s) => s.id === id) ?? TERRACE_SHELTER_SPOTS[0];
+}
+
+/** Flat ground objects (Ground Tarp, Weeds, Fire Pit T1) sit flush with zero drop shadow */
+export function shouldRenderGroundShadow(
+  cfg: Pick<HotspotConfig, 'type' | 'station'>,
+  stationTier = 0,
+): boolean {
+  if (cfg.type === 'weeds') return false;
+  if (cfg.station === 'shelter' && stationTier <= 1) return false;
+  if (cfg.station === 'firepit' && stationTier <= 1) return false;
+  return true;
+}
+
+const SHED_POS = TERRACE_SHELTER_SPOTS[0].position;
 const STAIRWELL_POS = { x: 0.86, y: 0.66 };
 
 /*
  * Stand spots are sized for the widest station tier (Hearth Kitchen collider
- * rx 0.05 / ry 0.026), so any station fits any slot. Wall slots stand out toward
- * the open floor; back-parapet slots stand in front.
+ * rx 0.05 / ry 0.026) and stay clear of all 3 curated Shelter corners.
  */
 export const TERRACE_BUILD_SLOTS = [
-  /** Along the sunny left brick parapet */
-  { id: 'slot-1', position: { x: 0.17, y: 0.68 }, standOffset: { dx: 0.064, dy: 0.02 }, collider: { rx: 0.032, ry: 0.018 } },
-  /** Back parapet, beside the shelter */
-  { id: 'slot-2', position: { x: 0.46, y: 0.54 }, standOffset: { dx: 0, dy: 0.045 }, collider: { rx: 0.032, ry: 0.018 } },
-  /** Back-right parapet */
-  { id: 'slot-3', position: { x: 0.62, y: 0.56 }, standOffset: { dx: 0, dy: 0.045 }, collider: { rx: 0.032, ry: 0.018 } },
+  /** Along the sunny left brick parapet (between Back-Left & Front-Left shelter spots) */
+  { id: 'slot-1', position: { x: 0.165, y: 0.66 }, standOffset: { dx: 0.064, dy: 0.02 }, collider: { rx: 0.032, ry: 0.018 } },
+  /** Back-right parapet (clear of Back-Center shelter spot) */
+  { id: 'slot-2', position: { x: 0.59, y: 0.545 }, standOffset: { dx: 0, dy: 0.045 }, collider: { rx: 0.032, ry: 0.018 } },
+  /** Right parapet corner */
+  { id: 'slot-3', position: { x: 0.69, y: 0.56 }, standOffset: { dx: 0, dy: 0.045 }, collider: { rx: 0.032, ry: 0.018 } },
   /** Snug against the stairwell bulkhead */
-  { id: 'slot-4', position: { x: 0.76, y: 0.57 }, standOffset: { dx: -0.056, dy: 0.03 }, collider: { rx: 0.032, ry: 0.018 } },
+  { id: 'slot-4', position: { x: 0.77, y: 0.595 }, standOffset: { dx: -0.056, dy: 0.03 }, collider: { rx: 0.032, ry: 0.018 } },
 ] as const satisfies readonly BuildSlotConfig[];
 
 export const TERRACE_SLOT_IDS = TERRACE_BUILD_SLOTS.map((s) => s.id);
@@ -488,10 +544,21 @@ export const terraceScene: ShelterSceneConfig = {
       station: 'shelter',
       position: SHED_POS,
       propSprite: '',
-      label: 'Craft Ground Tarp',
-      standOffset: { dx: 0.085, dy: 0.035 },
-      restOffset: { dx: 0.085, dy: 0.035 },
+      label: 'Rest & read',
+      standOffset: { dx: 0.08, dy: 0.03 },
+      restOffset: { dx: 0.088, dy: 0.036 },
     },
+    /* ── 3 curated Shelter placement corners (shown while unbuilt or moving the shelter) ── */
+    ...TERRACE_SHELTER_SPOTS.map(
+      (spot): HotspotConfig => ({
+        id: spot.id,
+        type: 'shelter-spot',
+        position: spot.position,
+        propSprite: '',
+        label: `Build Ground Tarp — ${spot.label}`,
+        standOffset: spot.standOffset,
+      }),
+    ),
     /* ── 4 flexible build slots: an empty "Build here" blueprint until the player places a station ── */
     ...TERRACE_BUILD_SLOTS.map(
       (slot): HotspotConfig => ({
@@ -539,6 +606,40 @@ function standSpot(pos: { x: number; y: number }, stand: { dx: number; dy: numbe
   return { x: pos.x + stand.dx, y: pos.y + stand.dy, r };
 }
 
+export interface SpawnZoneRect {
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+  weight: number;
+}
+
+/**
+ * Natural organic Stage 1 anchor zones matching the painted brick parapets, concrete cracks,
+ * corners, and stairwell bulkhead in terrace-stage-1.webp.
+ */
+export const TERRACE_ORGANIC_ZONES: Record<'crate' | 'cardboard' | 'weeds', readonly SpawnZoneRect[]> = {
+  weeds: [
+    { xMin: 0.14, xMax: 0.25, yMin: 0.59, yMax: 0.74, weight: 3 },
+    { xMin: 0.31, xMax: 0.73, yMin: 0.555, yMax: 0.61, weight: 3 },
+    { xMin: 0.30, xMax: 0.41, yMin: 0.76, yMax: 0.855, weight: 2 },
+    { xMin: 0.59, xMax: 0.84, yMin: 0.765, yMax: 0.86, weight: 3 },
+    { xMin: 0.31, xMax: 0.56, yMin: 0.79, yMax: 0.86, weight: 3 },
+  ],
+  cardboard: [
+    { xMin: 0.73, xMax: 0.855, yMin: 0.68, yMax: 0.845, weight: 4 },
+    { xMin: 0.33, xMax: 0.57, yMin: 0.56, yMax: 0.625, weight: 2 },
+    { xMin: 0.29, xMax: 0.42, yMin: 0.76, yMax: 0.85, weight: 2 },
+    { xMin: 0.34, xMax: 0.60, yMin: 0.79, yMax: 0.855, weight: 3 },
+  ],
+  crate: [
+    { xMin: 0.69, xMax: 0.855, yMin: 0.745, yMax: 0.855, weight: 4 },
+    { xMin: 0.44, xMax: 0.68, yMin: 0.795, yMax: 0.855, weight: 3 },
+    { xMin: 0.56, xMax: 0.76, yMin: 0.56, yMax: 0.62, weight: 2 },
+    { xMin: 0.18, xMax: 0.35, yMin: 0.63, yMax: 0.82, weight: 2 },
+  ],
+};
+
 export const TERRACE_SPAWN_RULES = {
   /** Stage art aspect (1376×768) — x distances are scaled by this */
   aspect: 1376 / 768,
@@ -546,17 +647,18 @@ export const TERRACE_SPAWN_RULES = {
   bounds: { xMin: 0.16, xMax: 0.86, yMin: 0.555, yMax: 0.86 },
   /** Extra no-spawn rects (front-left low brick wall / steps) */
   noSpawn: [{ xMin: 0, xMax: 0.29, yMin: 0.83, yMax: 1 }],
-  /** Every station at its largest tier, their stand spots and the entry path stay clear */
+  /** Every station at its largest tier, all 3 Shelter corners, their stand spots and the entry path stay clear */
   keepClear: [
     { x: FIREPIT_POS.x, y: FIREPIT_POS.y, r: 0.085 },
     standSpot(FIREPIT_POS, FIREPIT_STAND, 0.04),
-    { x: SHED_POS.x, y: SHED_POS.y - 0.01, r: 0.125 },
-    /* Rest / build spot beside the shelter (T1–T3 rest offsets) */
-    standSpot(SHED_POS, { dx: 0.0875, dy: 0.035 }, 0.045),
+    ...TERRACE_SHELTER_SPOTS.flatMap((spot) => [
+      { x: spot.position.x, y: spot.position.y - 0.01, r: 0.076 },
+      standSpot(spot.position, spot.restOffset, 0.032),
+    ]),
     /* Any station (at its largest tier) can stand in any build slot, so each slot keeps the widest zone clear */
     ...TERRACE_BUILD_SLOTS.flatMap((slot) => [
-      { x: slot.position.x, y: slot.position.y - 0.015, r: 0.1 },
-      standSpot(slot.position, slot.standOffset, 0.04),
+      { x: slot.position.x, y: slot.position.y - 0.015, r: 0.078 },
+      standSpot(slot.position, slot.standOffset, 0.034),
     ]),
     { x: 0.84, y: 0.69, r: 0.07 },
     { x: 0.78, y: 0.7, r: 0.06 },

@@ -11,11 +11,11 @@ import {
   barrelCollect,
   planterHarvest,
 } from '../game/engine/stations.ts';
-import type { ContainerMenuRequest, SceneStationState } from '../game/renderer/shelterScene.ts';
+import type { ContainerMenuRequest, SceneStationState, StationMenuAction } from '../game/renderer/shelterScene.ts';
 import { playClick, playHover, playLocked } from '../game/audio/soundEngine.ts';
 import { anchoredMenuStyle, useKeepInView } from './keepInView.ts';
 
-export type StationMenuAction = 'primary' | 'sit' | 'extinguish' | 'upgrade';
+export type { StationMenuAction };
 
 export interface PropActionMenuProps {
   station: StationConfig;
@@ -236,16 +236,43 @@ export default function PropActionMenu({
       case 'shelter': {
         const isNight = dayPhase === 'night';
         return (
-          <button
-            type="button"
-            className="ows-prop-menu__btn ows-prop-menu__btn--primary"
-            disabled={busy}
-            title={isNight ? 'Sleep until morning' : 'Rest and restore +25 Stamina'}
-            onMouseEnter={!busy ? playHover : undefined}
-            onClick={() => trigger('primary')}
-          >
-            <span>{isNight ? '🌙 Sleep' : '☕ Rest'}</span>
-          </button>
+          <>
+            <button
+              type="button"
+              className="ows-prop-menu__btn ows-prop-menu__btn--primary"
+              disabled={busy}
+              title={isNight ? 'Sleep until morning' : 'Sit and read (+25 Stamina)'}
+              onMouseEnter={!busy ? playHover : undefined}
+              onClick={() => trigger('primary')}
+            >
+              <span>{isNight ? '🌙 Sleep' : '📖 Rest & Read'}</span>
+            </button>
+            <div className="ows-prop-menu__utility">
+              <button
+                type="button"
+                className="ows-prop-menu__btn"
+                disabled={busy}
+                title="Flip orientation"
+                onMouseEnter={!busy ? playHover : undefined}
+                onClick={() => {
+                  if (onAction('shelter', 'flip')) playClick();
+                  else playLocked();
+                }}
+              >
+                <span>↔ Flip</span>
+              </button>
+              <button
+                type="button"
+                className="ows-prop-menu__btn"
+                disabled={busy}
+                title="Move shelter to another corner"
+                onMouseEnter={!busy ? playHover : undefined}
+                onClick={() => trigger('move')}
+              >
+                <span>📍 Move</span>
+              </button>
+            </div>
+          </>
         );
       }
       case 'firepit': {

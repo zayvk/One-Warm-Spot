@@ -6,6 +6,7 @@ import {
   TERRACE_BOX_IDS,
   TERRACE_CARDBOARD_IDS,
   TERRACE_CRATE_IDS,
+  TERRACE_ORGANIC_ZONES,
   TERRACE_SPAWN_RULES,
   TERRACE_WEED_IDS,
   TERRACE_WEED_VARIANTS,
@@ -13,6 +14,9 @@ import {
   terraceScene,
   terraceVariantConfig,
   isBoxVariant,
+  isCardboardVariant,
+  isCrateVariant,
+  type SpawnZoneRect,
   type TerracePropSpawn,
   type TerracePropVariant,
   type TerraceSpawns,
@@ -122,7 +126,7 @@ export function findSpawnProblems(spawns: TerraceSpawns): string[] {
 }
 
 const MAX_LAYOUT_ATTEMPTS = 12;
-const MAX_PROP_SAMPLES = 1200;
+const MAX_PROP_SAMPLES = 2200;
 /* Boxes pick the tightest of a few perimeter spots (corners); weeds scatter anywhere along the edges */
 const BOX_CANDIDATES = 4;
 const WEED_CANDIDATES = 1;
@@ -136,11 +140,54 @@ interface PlaceOptions {
   flipX?: boolean;
 }
 
+function pickZone(zones: readonly SpawnZoneRect[], rng: Rng): SpawnZoneRect {
+  const total = zones.reduce((acc, z) => acc + z.weight, 0);
+  let r = rng() * total;
+  for (const z of zones) {
+    r -= z.weight;
+    if (r <= 0) return z;
+  }
+  return zones[zones.length - 1];
+}
+
+function sampleOrganicPoint(
+  variant: TerracePropVariant,
+  others: readonly TerracePropSpawn[],
+  rng: Rng,
+  attempt: number,
+): { x: number; y: number } {
+  /* Prefer organic zone points first, widening to full bounds after 350 draws so dense rooftops never run dry */
+  if (attempt >= 350) {
+    return {
+      x: bounds.xMin + rng() * (bounds.xMax - bounds.xMin),
+      y: bounds.yMin + rng() * (bounds.yMax - bounds.yMin),
+    };
+  }
+  const category = isCrateVariant(variant) ? 'crate' : isCardboardVariant(variant) ? 'cardboard' : 'weeds';
+  /* Occasionally tuck a cardboard carton naturally beside an already-placed crate */
+  if (category === 'cardboard' && rng() < 0.22) {
+    const crates = others.filter((o) => isCrateVariant(o.variant));
+    if (crates.length > 0) {
+      const anchor = crates[Math.floor(rng() * crates.length)];
+      const angle = rng() * Math.PI * 2;
+      const dist = 0.08 + rng() * 0.08;
+      return {
+        x: Math.max(bounds.xMin, Math.min(bounds.xMax, anchor.x + (Math.cos(angle) * dist) / aspect)),
+        y: Math.max(bounds.yMin, Math.min(bounds.yMax, anchor.y + Math.sin(angle) * dist)),
+      };
+    }
+  }
+  const zone = pickZone(TERRACE_ORGANIC_ZONES[category], rng);
+  return {
+    x: zone.xMin + rng() * (zone.xMax - zone.xMin),
+    y: zone.yMin + rng() * (zone.yMax - zone.yMin),
+  };
+}
+
 /**
  * Find a collision-safe spot for one prop: inside the open floor, clear of walls,
  * stations, stand spots and the stairwell path, and never crowding `others`.
- * Strongly prefers the perimeter band; only falls back to the open floor if the
- * edges are full. Returns `null` if nothing fits.
+ * Samples organic perimeter/crack zones first and keeps >=95% perimeter hugging.
  */
 function placeProp({ variant, others, rng, scale, flipX }: PlaceOptions): TerracePropSpawn | null {
   const s = scale ?? 0.92 + rng() * 0.16;
@@ -151,9 +198,10 @@ function placeProp({ variant, others, rng, scale, flipX }: PlaceOptions): Terrac
   let found = 0;
 
   for (let n = 0; n < MAX_PROP_SAMPLES && found < candidates; n++) {
+    const pt = sampleOrganicPoint(variant, others, rng, n);
     const spawn: TerracePropSpawn = {
-      x: bounds.xMin + rng() * (bounds.xMax - bounds.xMin),
-      y: bounds.yMin + rng() * (bounds.yMax - bounds.yMin),
+      x: pt.x,
+      y: pt.y,
       variant,
       scale: s,
       flipX: flip,

@@ -80,6 +80,8 @@ describe('parseTerraceState', () => {
       searchedRoomProps: [],
       failedRoomPropsToday: [],
       roomLayouts: {},
+      shelterSlotId: 'shelter-back-left',
+      shelterFlipX: false,
     });
   });
 
@@ -227,6 +229,36 @@ describe('parseTerraceState', () => {
       expect(parseTerraceState(JSON.stringify({ terraceStage: bad })).terraceStage).toBe(1);
       expect(validateTerraceState({ ...freshTerraceState(1), terraceStage: bad })).toBeNull();
     }
+  });
+
+  it('persists shelterSlotId and shelterFlipX safely with defaults for older saves', () => {
+    const base = freshTerraceState(7);
+    const placed = { ...base, shelterSlotId: 'shelter-back-center' as const, shelterFlipX: true };
+    expect(parseTerraceState(JSON.stringify(placed))).toMatchObject({
+      shelterSlotId: 'shelter-back-center',
+      shelterFlipX: true,
+    });
+    expect(validateTerraceState(JSON.parse(JSON.stringify(placed)))).toMatchObject({
+      shelterSlotId: 'shelter-back-center',
+      shelterFlipX: true,
+    });
+
+    const { shelterSlotId: _s, shelterFlipX: _f, ...older } = placed;
+    expect(parseTerraceState(JSON.stringify(older))).toMatchObject({
+      shelterSlotId: 'shelter-back-left',
+      shelterFlipX: false,
+    });
+    expect(validateTerraceState(older)).toMatchObject({
+      shelterSlotId: 'shelter-back-left',
+      shelterFlipX: false,
+    });
+
+    expect(validateTerraceState({ ...base, shelterSlotId: 'roof-corner-99' })).toBeNull();
+    expect(validateTerraceState({ ...base, shelterFlipX: 'yes' })).toBeNull();
+    expect(parseTerraceState(JSON.stringify({ shelterSlotId: 'nope', shelterFlipX: 'yes' }))).toMatchObject({
+      shelterSlotId: 'shelter-back-left',
+      shelterFlipX: false,
+    });
   });
 });
 

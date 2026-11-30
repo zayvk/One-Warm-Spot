@@ -16,6 +16,8 @@ import {
   TERRACE_BUILD_SLOTS,
   TERRACE_CARDBOARD_IDS,
   TERRACE_CRATE_IDS,
+  TERRACE_ORGANIC_ZONES,
+  TERRACE_SHELTER_SPOTS,
   TERRACE_SPAWN_RULES,
   TERRACE_STATIONS,
   TERRACE_WEED_IDS,
@@ -90,12 +92,29 @@ describe('generateTerraceSpawns', () => {
         slot.position,
         { x: slot.position.x + slot.standOffset.dx, y: slot.position.y + slot.standOffset.dy },
       ]),
+      ...TERRACE_SHELTER_SPOTS.map((spot) => [
+        spot.position,
+        { x: spot.position.x + spot.restOffset.dx, y: spot.position.y + spot.restOffset.dy },
+      ]),
     ].flat();
     for (const seed of SEEDS) {
       for (const s of Object.values(generateTerraceSpawns(seed))) {
         for (const a of anchors) {
           expect(Math.hypot((s.x - a.x) * aspect, s.y - a.y), `seed ${seed}`).toBeGreaterThan(0.05);
         }
+      }
+    }
+  });
+
+  it('defines organic crack, parapet, and corner spawn zones inside the floor bounds', () => {
+    const { bounds } = TERRACE_SPAWN_RULES;
+    for (const zones of Object.values(TERRACE_ORGANIC_ZONES)) {
+      expect(zones.length).toBeGreaterThanOrEqual(4);
+      for (const z of zones) {
+        expect(z.xMin).toBeLessThan(z.xMax);
+        expect(z.yMin).toBeLessThan(z.yMax);
+        expect(z.yMin).toBeGreaterThanOrEqual(bounds.yMin);
+        expect(z.yMax).toBeLessThanOrEqual(bounds.yMax);
       }
     }
   });

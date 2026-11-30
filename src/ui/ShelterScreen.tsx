@@ -190,6 +190,15 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
     };
   }, []);
 
+  useEffect(() => {
+    if (!stationState?.movingShelter) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') canvasRef.current?.cancelMoveShelter();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stationState?.movingShelter]);
+
   /*
    * The traveler reached the stairwell/lift door: open the floor panel. Returning
    * false lets the scene unlock, so cancelling the panel leaves them free to roam.

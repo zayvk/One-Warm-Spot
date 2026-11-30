@@ -312,13 +312,14 @@ export default function DotsAndBoxesGame({
             </svg>
             <div className="ows-chalk-clip" aria-hidden="true">
               <div
-                className={`ows-hand-chalk-wrap ${chalkPos ? 'ows-hand-active' : 'ows-hand-idle'}`}
+                className="ows-hand-track ows-hand-track--chalk"
                 style={{
-                  left: `${chalkPos ? chalkPos.x : 88}%`,
-                  top: `${chalkPos ? chalkPos.y : 88}%`,
+                  transform: `translate3d(${chalkPos ? chalkPos.x : 88}%, ${chalkPos ? chalkPos.y : 88}%, 0)`,
                 }}
               >
-                <img src={HAND_ASSETS.chalk} alt="" draggable={false} className="ows-hand ows-hand-chalk" />
+                <div className={`ows-hand-chalk-wrap ${chalkPos ? 'ows-hand-active' : 'ows-hand-idle'}`}>
+                  <img src={HAND_ASSETS.chalk} alt="" draggable={false} className="ows-hand ows-hand-chalk" />
+                </div>
               </div>
             </div>
           </div>

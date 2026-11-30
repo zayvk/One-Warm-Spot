@@ -56,7 +56,8 @@ export default function HitTheNailGame({
   const [hint, setHint] = useState<{ text: string; n: number } | null>(null);
   const gameRef = useRef(game);
   const cardRef = useRef<HTMLElement>(null);
-  const pointerRef = useRef<HTMLSpanElement>(null);
+  const pointerTrackRef = useRef<HTMLSpanElement>(null);
+  const markerRef = useRef<Marker>({ pos: 0, dir: 1 });
   /** When the current sweep started (performance.now), and whether the pointer is frozen mid-swing */
   const sweepStart = useRef(0);
   const frozen = useRef(false);
@@ -83,17 +84,16 @@ export default function HitTheNailGame({
     };
   }, []);
 
-  const markerNow = (): Marker => markerAt(performance.now() - sweepStart.current, sweepMs(mode, gameRef.current.driven));
-
-  /* The pointer glides via rAF straight on the DOM (no re-render per frame); it stops once the game ends */
+  /* The pointer glides via GPU translate3d straight on the DOM ref (zero re-renders or layout shifts); stops once finished */
   useEffect(() => {
     if (finished) return;
     let raf = 0;
     sweepStart.current = performance.now();
     const frame = () => {
-      if (!frozen.current && pointerRef.current) {
+      if (!frozen.current && pointerTrackRef.current) {
         const m = markerAt(performance.now() - sweepStart.current, sweepMs(mode, gameRef.current.driven));
-        pointerRef.current.style.left = `${(m.pos * 100).toFixed(2)}%`;
+        markerRef.current = m;
+        pointerTrackRef.current.style.transform = `translate3d(${(m.pos * 100).toFixed(3)}%, 0, 0)`;
       }
       raf = requestAnimationFrame(frame);
     };
@@ -104,7 +104,7 @@ export default function HitTheNailGame({
   const strike = () => {
     const before = gameRef.current;
     if (before.status !== 'playing' || frozen.current) return;
-    const marker = markerNow();
+    const marker = markerRef.current;
     const { state, result } = strikeNail(before, marker);
     if (result === 'invalid') return;
 
@@ -130,6 +130,8 @@ export default function HitTheNailGame({
       setSwing(null);
       frozen.current = false;
       sweepStart.current = performance.now();
+      markerRef.current = { pos: 0, dir: 1 };
+      if (pointerTrackRef.current) pointerTrackRef.current.style.transform = 'translate3d(0%, 0, 0)';
     }, swingMs);
   };
 
@@ -165,6 +167,8 @@ export default function HitTheNailGame({
     setSwing(null);
     setHint(null);
     frozen.current = false;
+    markerRef.current = { pos: 0, dir: 1 };
+    if (pointerTrackRef.current) pointerTrackRef.current.style.transform = 'translate3d(0%, 0, 0)';
   };
 
   const finish = () => {
@@ -312,22 +316,23 @@ export default function HitTheNailGame({
           {/* First-person hammer hand entering from the top-right edge, tracked over the active nail */}
           {(!finished || swing) && (
             <div
-              className="ows-nail-hand-pos"
+              className="ows-hand-track ows-nail-hand-track"
               aria-hidden="true"
               style={{
-                left: `${(hammerX / 400) * 100}%`,
-                top: `${((headTop - 4) / 190) * 100}%`,
+                transform: `translate3d(${((hammerX / 400) * 100).toFixed(2)}%, ${(((headTop - 4) / 190) * 100).toFixed(2)}%, 0)`,
               }}
             >
-              <img
-                key={swing ? `s${swing.n}` : 'rest'}
-                src={HAND_ASSETS.hammer}
-                alt=""
-                draggable={false}
-                className={`ows-hand ows-nail-hand ${
-                  swing ? (swing.hit ? 'ows-nail-hand--hit' : 'ows-nail-hand--miss') : ''
-                }`}
-              />
+              <div className="ows-nail-hand-pos">
+                <img
+                  key={swing ? `s${swing.n}` : 'rest'}
+                  src={HAND_ASSETS.hammer}
+                  alt=""
+                  draggable={false}
+                  className={`ows-hand ows-nail-hand ${
+                    swing ? (swing.hit ? 'ows-nail-hand--hit' : 'ows-nail-hand--miss') : ''
+                  }`}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -335,7 +340,12 @@ export default function HitTheNailGame({
         {/* Timing bar */}
         <div className="ows-nail-bar" aria-hidden="true">
           <span className="ows-nail-zone" style={{ left: `${game.zone.start * 100}%`, width: `${game.zone.width * 100}%` }} />
-          <span ref={pointerRef} className={`ows-nail-pointer ${finished ? 'ows-nail-pointer--still' : ''}`} />
+          <span
+            ref={pointerTrackRef}
+            className={`ows-nail-pointer-track ${finished ? 'ows-nail-pointer-track--still' : ''}`}
+          >
+            <span className="ows-nail-pointer" />
+          </span>
         </div>
 
         {finished ? (

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { playHover } from '../game/audio/soundEngine.ts';
 import { UI_ASSETS } from '../game/data/media.ts';
@@ -15,9 +15,14 @@ const HOW_TO_PLAY = [
 
 export default function AboutModal({ onClose }: AboutModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const crestImgRef = useRef<HTMLImageElement>(null);
+  const [crestVisible, setCrestVisible] = useState(false);
 
   /* Promote into the browser Top Layer (`#top-layer`) so no Title/HUD layer can paint over or wash out the card */
   useLayoutEffect(() => {
+    const img = crestImgRef.current;
+    if (img?.complete && img.naturalWidth > 0) setCrestVisible(true);
+
     const el = dialogRef.current;
     if (!el) return;
     if (typeof el.showModal === 'function') {
@@ -71,15 +76,22 @@ export default function AboutModal({ onClose }: AboutModalProps) {
           boxShadow: '0 14px 42px rgba(61, 56, 50, 0.34)',
         }}
       >
-        {/* Crest header */}
-        <div className="ows-about-crest">
+        {/* Crest header (collapses emblem box cleanly if unavailable so the heading never sits indented) */}
+        <div className={`ows-about-crest${crestVisible ? '' : ' ows-about-crest--no-icon'}`}>
           <img
+            ref={crestImgRef}
             src={UI_ASSETS.logoEmblem}
             alt=""
             width={52}
             height={52}
             draggable={false}
-            style={{ flexShrink: 0, filter: 'drop-shadow(0 2px 6px rgba(48, 38, 30, 0.25))' }}
+            onLoad={() => setCrestVisible(true)}
+            onError={() => setCrestVisible(false)}
+            style={
+              crestVisible
+                ? { flexShrink: 0, filter: 'drop-shadow(0 2px 6px rgba(48, 38, 30, 0.25))' }
+                : { position: 'absolute', width: 0, height: 0, opacity: 0, pointerEvents: 'none' }
+            }
           />
           <h2
             id="ows-about-title"
@@ -87,6 +99,9 @@ export default function AboutModal({ onClose }: AboutModalProps) {
               fontFamily: 'var(--font-game-title)',
               color: 'var(--charcoal)',
               lineHeight: 1.15,
+              margin: 0,
+              padding: 0,
+              textIndent: 0,
             }}
           >
             One Warm Spot

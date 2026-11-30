@@ -339,8 +339,8 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
       state.spawns = parseSpawns(migrated.raw);
     }
     if (!state.spawns && strict) return null;
-    /* Stage-appropriate validation & repair (Stage 1 sockets/zones vs Stage 2+ open courtyard scatter) */
-    if (state.spawns) state.spawns = repairTerraceSpawns(state.spawns, Math.random, state.terraceStage);
+    /* Stage-appropriate validation & repair (respecting all currently built station footprints & hit-boxes) */
+    if (state.spawns) state.spawns = repairTerraceSpawns(state.spawns, Math.random, state.terraceStage, state);
   }
   if (!state.spawns) idMap = LEGACY_DEFAULT_BOX_IDS;
 

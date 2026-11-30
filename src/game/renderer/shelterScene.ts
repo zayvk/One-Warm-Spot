@@ -1034,6 +1034,26 @@ export class ShelterScene {
     return this.state.siteId === 'terrace' ? this.terrace.terraceStage : 1;
   }
 
+  private repairSpawnsAfterStationChange(): void {
+    if (this.state.siteId !== 'terrace' || !this.terrace.spawns) return;
+    const repaired = repairTerraceSpawns(
+      this.terrace.spawns,
+      Math.random,
+      this.stageForBackdrop(),
+      this.terrace,
+    );
+    if (repaired === this.terrace.spawns) return;
+    this.terrace.spawns = repaired;
+    this.sceneConfig = this.resolveSceneConfig(this.state.siteId);
+    for (const hs of this.hotspots) {
+      const updated = repaired[hs.config.id];
+      if (!updated) continue;
+      const nextCfg = this.sceneConfig?.hotspots.find((h) => h.id === hs.config.id);
+      if (nextCfg) hs.config = nextCfg;
+      else hs.config = { ...hs.config, position: { x: updated.x, y: updated.y } };
+    }
+  }
+
   /**
    * Spend materials & advance the rooftop terrace restoration stage (e.g. Stage 1 → 2 or 2 → 3),
    * swapping the backdrop smoothly beneath built structures and unlocking stage stations.
@@ -1045,16 +1065,7 @@ export class ShelterScene {
     if (cost && !(this.onSpend?.(cost) ?? false)) return false;
 
     this.terrace.terraceStage = nextStage;
-    if (this.terrace.spawns) {
-      const repaired = repairTerraceSpawns(this.terrace.spawns, Math.random, nextStage);
-      if (repaired !== this.terrace.spawns) {
-        this.terrace.spawns = repaired;
-        for (const hs of this.hotspots) {
-          const updated = repaired[hs.config.id];
-          if (updated) hs.config = { ...hs.config, position: { x: updated.x, y: updated.y } };
-        }
-      }
-    }
+    this.repairSpawnsAfterStationChange();
     saveTerraceState(this.terrace);
     this.loadBackground('terrace', nextStage);
     for (const hs of this.hotspots) {
@@ -1350,6 +1361,7 @@ export class ShelterScene {
 
     this.terrace.shelterSlotId = spot.id;
     this.movingShelter = false;
+    this.repairSpawnsAfterStationChange();
     saveTerraceState(this.terrace);
     this.applyStationTier(hs, shelter, this.tierOf('shelter') > 0);
     this.syncShelterSpots();
@@ -3031,6 +3043,7 @@ export class ShelterScene {
         /* A brand-new farm or barrel starts ready to use */
         if (next.tier === 1 && station.id === 'planter') this.terrace.planterReady = true;
         if (next.tier === 1 && station.id === 'barrel') this.terrace.barrelReady = true;
+        this.repairSpawnsAfterStationChange();
         saveTerraceState(this.terrace);
         if (slotId) this.applySlot(hs, true);
         else this.applyStationTier(hs, station, true);

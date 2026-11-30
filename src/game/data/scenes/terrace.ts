@@ -235,11 +235,11 @@ export interface TerracePoint {
   readonly y: number;
 }
 
-/** Exact 13 hand-measured Stage 1 brick-crack & parapet sockets where weeds may sprout */
+/** Exact 13 hand-measured Stage 1 brick-crack & parapet sockets (all clear of Lean-to & Fire Pit footprints) */
 export const TERRACE_WEED_SOCKETS: readonly TerracePoint[] = [
-  { x: 0.209, y: 0.526 },
-  { x: 0.272, y: 0.496 },
-  { x: 0.315, y: 0.502 },
+  { x: 0.566, y: 0.496 },
+  { x: 0.808, y: 0.818 },
+  { x: 0.415, y: 0.522 },
   { x: 0.35, y: 0.527 },
   { x: 0.628, y: 0.5 },
   { x: 0.409, y: 0.624 },

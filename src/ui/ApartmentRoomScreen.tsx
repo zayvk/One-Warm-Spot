@@ -515,7 +515,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
   return (
     <div
       ref={rootRef}
-      className={`ows-room ows-room--${dayPhase} ows-room--${weather} ows-room--window-${windowSide}`}
+      className={`ows-room ows-room--${dayPhase} ows-room--${weather} ows-room--window-${windowSide}${puzzleSession ? ' ows-scene--paused' : ''}`}
       style={{
         opacity: leaving ? 0 : 1,
         transition: reduceMotion ? undefined : `opacity ${EXIT_FADE_MS}ms ease`,

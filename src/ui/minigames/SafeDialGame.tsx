@@ -353,7 +353,7 @@ export default function SafeDialGame({
               <div
                 key={`h${catchCue}`}
                 className={`ows-safe-hand-wrap ${catchCue > 0 ? 'ows-safe-hand--jolt' : ''}`}
-                style={{ transform: `rotate(${turnTilt}deg)` }}
+                style={{ transform: `translate3d(0, 0, 0) rotate(${turnTilt}deg)` }}
               >
                 <img src={HAND_ASSETS.dial} alt="" draggable={false} className="ows-hand ows-safe-hand" />
               </div>

@@ -197,7 +197,9 @@ export default function JigsawGame({ mode, title = 'Jigsaw Puzzle', onComplete, 
 
   const moveGhost = (x: number, y: number, cellPx: number) => {
     const size = (cellPx * PIECE_BOX) / CELL;
-    if (ghostRef.current) ghostRef.current.style.transform = `translate(${x - size / 2}px, ${y - size / 2}px)`;
+    if (ghostRef.current) {
+      ghostRef.current.style.transform = `translate3d(${x - size / 2}px, ${y - size / 2}px, 0)`;
+    }
   };
 
   const endDrag = () => {
@@ -413,12 +415,16 @@ export default function JigsawGame({ mode, title = 'Jigsaw Puzzle', onComplete, 
 
             <div className="ows-jig-hand-clip" aria-hidden="true">
               <div
-                className={`ows-hand-pinch-wrap ows-jig-hand-wrap ${
-                  handPiece ? 'ows-hand-active' : 'ows-hand-idle'
-                }`}
-                style={{ left: `${handX}%`, top: `${handY}%` }}
+                className="ows-hand-track ows-hand-track--pinch"
+                style={{ transform: `translate3d(${handX}%, ${handY}%, 0)` }}
               >
-                <img src={HAND_ASSETS.pinch} alt="" draggable={false} className="ows-hand ows-hand-pinch" />
+                <div
+                  className={`ows-hand-pinch-wrap ows-jig-hand-wrap ${
+                    handPiece ? 'ows-hand-active' : 'ows-hand-idle'
+                  }`}
+                >
+                  <img src={HAND_ASSETS.pinch} alt="" draggable={false} className="ows-hand ows-hand-pinch" />
+                </div>
               </div>
             </div>
           </div>
@@ -497,7 +503,7 @@ export default function JigsawGame({ mode, title = 'Jigsaw Puzzle', onComplete, 
           style={{
             width: ghostSize,
             height: ghostSize,
-            transform: `translate(${drag.x - ghostSize / 2}px, ${drag.y - ghostSize / 2}px)`,
+            transform: `translate3d(${drag.x - ghostSize / 2}px, ${drag.y - ghostSize / 2}px, 0)`,
           }}
           aria-hidden="true"
         >

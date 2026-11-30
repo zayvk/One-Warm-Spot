@@ -220,13 +220,14 @@ export default function TicTacToeGame({
           )}
           <div className="ows-chalk-clip" aria-hidden="true">
             <div
-              className={`ows-hand-chalk-wrap ${chalkCell !== null ? 'ows-hand-active' : 'ows-hand-idle'}`}
+              className="ows-hand-track ows-hand-track--chalk"
               style={{
-                left: chalkCell !== null ? `${(((chalkCell % 3) + 0.5) / 3) * 100}%` : '88%',
-                top: chalkCell !== null ? `${((Math.floor(chalkCell / 3) + 0.5) / 3) * 100}%` : '88%',
+                transform: `translate3d(${chalkCell !== null ? (((chalkCell % 3) + 0.5) / 3) * 100 : 88}%, ${chalkCell !== null ? ((Math.floor(chalkCell / 3) + 0.5) / 3) * 100 : 88}%, 0)`,
               }}
             >
-              <img src={HAND_ASSETS.chalk} alt="" draggable={false} className="ows-hand ows-hand-chalk" />
+              <div className={`ows-hand-chalk-wrap ${chalkCell !== null ? 'ows-hand-active' : 'ows-hand-idle'}`}>
+                <img src={HAND_ASSETS.chalk} alt="" draggable={false} className="ows-hand ows-hand-chalk" />
+              </div>
             </div>
           </div>
         </div>

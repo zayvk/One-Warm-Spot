@@ -241,6 +241,7 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
 
   return (
     <div
+      className={puzzleSession ? 'ows-scene--paused' : undefined}
       onClick={() => setTouchPreviewId(null)}
       style={{
         position: 'fixed',

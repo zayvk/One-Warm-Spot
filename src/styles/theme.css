@@ -2292,7 +2292,7 @@ button:disabled {
   justify-content: center;
   padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px))
     max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
-  background: rgba(30, 22, 14, 0.42);
+  background: rgba(24, 18, 13, 0.74);
   animation: owsModalFadeSoft 200ms ease both;
 }
 
@@ -2729,13 +2729,10 @@ button:disabled {
     repeating-linear-gradient(94deg, rgba(255, 255, 255, 0.04) 0 3px, rgba(60, 34, 14, 0.04) 3px 9px),
     #dfcaa6;
   box-shadow:
-    inset 0 3px 9px rgba(72, 44, 20, 0.36),
-    inset 0 0 0 1px rgba(102, 68, 34, 0.32),
+    inset 0 2px 6px rgba(72, 44, 20, 0.3),
     0 0 0 6px #704625,
-    0 0 0 8px rgba(235, 196, 140, 0.42),
-    0 10px 22px rgba(40, 24, 10, 0.35);
+    0 6px 14px rgba(40, 24, 10, 0.3);
   margin: 7px;
-  transition: box-shadow 400ms ease;
 }
 
 .ows-jig-hand-clip {
@@ -2751,8 +2748,7 @@ button:disabled {
   box-shadow:
     0 0 0 6px #8a5c30,
     0 0 0 8px rgba(255, 214, 130, 0.85),
-    0 0 26px 8px rgba(255, 196, 92, 0.55),
-    0 8px 18px rgba(40, 24, 10, 0.3);
+    0 6px 16px rgba(40, 24, 10, 0.3);
 }
 
 .ows-jig-art {
@@ -2821,7 +2817,7 @@ button:disabled {
   border-radius: 6px;
   background: transparent;
   cursor: pointer;
-  transition: background 140ms ease;
+  transition: background-color 140ms ease;
 }
 
 .ows-jig-slot:disabled {
@@ -2831,9 +2827,9 @@ button:disabled {
 .ows-jig-slot--armed:hover,
 .ows-jig-slot:not(:disabled):focus-visible,
 .ows-jig-slot--hover {
-  outline: none;
+  outline: 2px solid rgba(214, 162, 64, 0.65);
+  outline-offset: -2px;
   background: rgba(255, 214, 140, 0.28);
-  box-shadow: inset 0 0 0 2px rgba(214, 162, 64, 0.6);
 }
 
 .ows-jig-side {
@@ -2880,9 +2876,9 @@ button:disabled {
   cursor: default;
 }
 
-.ows-jig-piece:not(:disabled):hover .ows-jig-piece-art,
-.ows-jig-piece:focus-visible .ows-jig-piece-art {
-  filter: drop-shadow(0 0 4px rgba(255, 214, 140, 0.9));
+.ows-jig-piece:not(:disabled):hover .ows-jig-piece-inner,
+.ows-jig-piece:focus-visible .ows-jig-piece-inner {
+  transform: translate3d(0, -1px, 0) scale(1.03);
 }
 
 .ows-jig-piece:focus-visible {
@@ -2892,7 +2888,8 @@ button:disabled {
 
 .ows-jig-piece--selected {
   background: rgba(255, 226, 160, 0.3);
-  box-shadow: inset 0 0 0 2px rgba(240, 186, 70, 0.95);
+  outline: 2px solid rgba(240, 186, 70, 0.95);
+  outline-offset: -2px;
 }
 
 .ows-jig-piece--lifted {
@@ -2903,6 +2900,7 @@ button:disabled {
   display: block;
   width: 100%;
   height: 100%;
+  transition: transform 120ms ease;
 }
 
 .ows-jig-piece-inner--nudge {
@@ -2930,7 +2928,6 @@ button:disabled {
   width: 100%;
   height: 100%;
   overflow: visible;
-  filter: drop-shadow(0 2px 2px rgba(30, 16, 6, 0.45));
 }
 
 .ows-jig-tools {
@@ -2992,10 +2989,11 @@ button:disabled {
   left: 0;
   z-index: 80;
   pointer-events: none;
+  will-change: transform;
 }
 
 .ows-jig-ghost .ows-jig-piece-art {
-  filter: drop-shadow(0 8px 10px rgba(30, 16, 6, 0.45));
+  filter: drop-shadow(0 4px 6px rgba(30, 16, 6, 0.36));
 }
 
 /* Tilt the art about its own centre (a rotate on the ghost itself would swing its translate away from the pointer) */
@@ -4649,6 +4647,19 @@ button:disabled {
   transform: none;
 }
 
+/* Pause background sunbeams, drifting dust motes, glows & sparks while a mini-game modal is active */
+.ows-scene--paused .ows-room-beam,
+.ows-scene--paused .ows-room-mote,
+.ows-scene--paused .ows-room-hotspot__glow,
+.ows-scene--paused .ows-room-hotspot__mote,
+.ows-scene--paused .ows-room-banner,
+.ows-scene--paused .ows-sparks__flash,
+.ows-scene--paused .ows-arc svg,
+.ows-scene--paused .ows-ember,
+.ows-scene--paused .ows-lobby-spot {
+  animation-play-state: paused !important;
+}
+
 [data-reduce-motion='true'] .ows-room,
 [data-reduce-motion='true'] .ows-room-header,
 [data-reduce-motion='true'] .ows-room-tag,
@@ -5048,11 +5059,11 @@ button:disabled {
 
 .ows-nail-hand-pos {
   position: absolute;
+  left: 0;
+  top: 0;
   width: 82%;
   pointer-events: none;
-  z-index: 6;
-  transform: translate(-7%, -56%);
-  transition: left 240ms cubic-bezier(0.22, 0.8, 0.3, 1);
+  transform: translate3d(-7%, -56%, 0);
 }
 
 .ows-nail-hand {
@@ -5135,6 +5146,17 @@ button:disabled {
   transition: left 320ms ease, width 320ms ease;
 }
 
+.ows-nail-pointer-track {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.ows-nail-pointer-track--still {
+  opacity: 0.4;
+}
+
 .ows-nail-pointer {
   position: absolute;
   top: 0;
@@ -5145,10 +5167,6 @@ button:disabled {
   border-radius: 3px;
   background: linear-gradient(90deg, #f6dc98, #b98a3a);
   box-shadow: 0 0 6px rgba(255, 220, 140, 0.9);
-}
-
-.ows-nail-pointer--still {
-  opacity: 0.4;
 }
 
 .ows-nail-misses {
@@ -5208,11 +5226,13 @@ button:disabled {
 [data-reduce-motion='true'] .ows-safe-pin,
 [data-reduce-motion='true'] .ows-safe-hand-wrap,
 [data-reduce-motion='true'] .ows-nail-body,
-[data-reduce-motion='true'] .ows-nail-hand-pos,
+[data-reduce-motion='true'] .ows-nail-hand-track,
+[data-reduce-motion='true'] .ows-hand-track,
 [data-reduce-motion='true'] .ows-nail-zone,
 [data-reduce-motion='true'] .ows-hand-pinch-wrap,
 [data-reduce-motion='true'] .ows-hand-rummage-wrap,
-[data-reduce-motion='true'] .ows-hand-chalk-wrap {
+[data-reduce-motion='true'] .ows-hand-chalk-wrap,
+[data-reduce-motion='true'] .ows-jig-piece-inner {
   transition: none;
 }
 
@@ -5222,7 +5242,30 @@ button:disabled {
   pointer-events: none;
   user-select: none;
   max-width: none;
-  filter: drop-shadow(-3px 6px 8px rgba(24, 14, 6, 0.48));
+  filter: drop-shadow(-2px 4px 5px rgba(24, 14, 6, 0.38));
+}
+
+/* Full-stage compositor carrier so all percentage coordinates animate strictly via GPU translate3d */
+.ows-hand-track {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 7;
+  will-change: transform;
+}
+
+.ows-nail-hand-track {
+  z-index: 6;
+  transition: transform 240ms cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.ows-hand-track--pinch,
+.ows-hand-track--rummage {
+  transition: transform 220ms cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.ows-hand-track--chalk {
+  transition: transform 200ms cubic-bezier(0.2, 0.85, 0.35, 1);
 }
 
 .ows-safe-hand-clip,
@@ -5241,6 +5284,7 @@ button:disabled {
   bottom: -16%;
   width: 52%;
   transform-origin: 80% 82%;
+  will-change: transform;
   transition: transform 140ms ease;
 }
 
@@ -5263,14 +5307,12 @@ button:disabled {
 
 .ows-hand-pinch-wrap {
   position: absolute;
+  left: 0;
+  top: 0;
   width: 76%;
   pointer-events: none;
-  z-index: 7;
-  transform: translate(-4%, -12%);
-  transition:
-    left 220ms cubic-bezier(0.22, 0.8, 0.3, 1),
-    top 220ms cubic-bezier(0.22, 0.8, 0.3, 1),
-    opacity 200ms ease;
+  transform: translate3d(-4%, -12%, 0);
+  transition: opacity 200ms ease;
 }
 
 .ows-hand-pinch {
@@ -5282,14 +5324,12 @@ button:disabled {
 
 .ows-hand-rummage-wrap {
   position: absolute;
+  left: 0;
+  top: 0;
   width: 72%;
   pointer-events: none;
-  z-index: 7;
-  transform: translate(-16%, -16%);
-  transition:
-    left 220ms cubic-bezier(0.22, 0.8, 0.3, 1),
-    top 220ms cubic-bezier(0.22, 0.8, 0.3, 1),
-    opacity 200ms ease;
+  transform: translate3d(-16%, -16%, 0);
+  transition: opacity 200ms ease;
 }
 
 .ows-hand-rummage {
@@ -5301,13 +5341,12 @@ button:disabled {
 
 .ows-hand-chalk-wrap {
   position: absolute;
+  left: 0;
+  top: 0;
   width: 78%;
   pointer-events: none;
-  transform: translate(-3.5%, -10%);
-  transition:
-    left 200ms cubic-bezier(0.2, 0.85, 0.35, 1),
-    top 200ms cubic-bezier(0.2, 0.85, 0.35, 1),
-    opacity 180ms ease;
+  transform: translate3d(-3.5%, -10%, 0);
+  transition: opacity 180ms ease;
 }
 
 .ows-hand-chalk {
@@ -5510,14 +5549,23 @@ button:disabled {
 }
 
 .ows-about-crest {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  margin-bottom: var(--space-md);
+  margin: 0 0 var(--space-md) 0;
+  padding: 0;
+}
+
+.ows-about-crest--no-icon {
+  gap: 0;
 }
 
 .ows-about-crest h2 {
   font-size: 1.7rem;
+  margin: 0;
+  padding: 0;
+  text-indent: 0;
 }
 
 .ows-about-story,

@@ -307,16 +307,19 @@ export default function FindTheObjectGame({ mode, title = 'Find the Object', onC
             </svg>
 
             <div
-              className={`ows-hand-rummage-wrap ${dragId ? 'ows-hand-dragging' : ''} ${
-                handTarget && !complete ? 'ows-hand-active' : 'ows-hand-idle'
-              }`}
+              className="ows-hand-track ows-hand-track--rummage"
               aria-hidden="true"
               style={{
-                left: `${(handTarget && !complete ? handTarget.x : 0.88) * 100}%`,
-                top: `${(handTarget && !complete ? handTarget.y : 0.86) * 100}%`,
+                transform: `translate3d(${(handTarget && !complete ? handTarget.x : 0.88) * 100}%, ${(handTarget && !complete ? handTarget.y : 0.86) * 100}%, 0)`,
               }}
             >
-              <img src={HAND_ASSETS.rummage} alt="" draggable={false} className="ows-hand ows-hand-rummage" />
+              <div
+                className={`ows-hand-rummage-wrap ${dragId ? 'ows-hand-dragging' : ''} ${
+                  handTarget && !complete ? 'ows-hand-active' : 'ows-hand-idle'
+                }`}
+              >
+                <img src={HAND_ASSETS.rummage} alt="" draggable={false} className="ows-hand ows-hand-rummage" />
+              </div>
             </div>
           </div>
 

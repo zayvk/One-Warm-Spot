@@ -3,6 +3,7 @@ import {
   MAX_CARDBOARD,
   WEEDS_REGROWN,
   boxZoneIndex,
+  builtStationExclusions,
   findSpawnProblems,
   generateTerraceSpawns,
   regrowTerraceSpawns,
@@ -30,6 +31,7 @@ import {
   isCrateVariant,
   shelterSpotConfig,
   terraceScene,
+  type TerraceSpawns,
 } from '../../data/scenes/terrace.ts';
 
 const SEEDS = Array.from({ length: 250 }, (_, i) => i * 7919 + 1);
@@ -433,6 +435,88 @@ describe('Stage 3 open-courtyard spawns', () => {
       };
       const out = regrowTerraceSpawns(before, weather, seededRng(41));
       expect(findSpawnProblems(out.state.spawns!, 3), weather).toEqual([]);
+    }
+  });
+});
+
+describe('dynamic built-station exclusion & auto-repair', () => {
+  const aspectDist = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.hypot((a.x - b.x) * TERRACE_SPAWN_RULES.aspect, a.y - b.y);
+
+  it('keeps all 13 Stage 1 weed sockets and generated layouts clear of Patched Cloth Lean-to (T2) and upgraded Fire Pit', () => {
+    const stage1Built = { shelterTier: 2, firepitTier: 2 };
+    const exclusions = builtStationExclusions(stage1Built);
+    const leanTo = exclusions.find((e) => e.stationId === 'shelter');
+    expect(leanTo?.tier).toBe(2);
+
+    for (const socket of TERRACE_WEED_SOCKETS) {
+      expect(leanTo!.box.xMax < socket.x || socket.y < leanTo!.box.yMin).toBe(true);
+      expect(aspectDist(socket, leanTo!.hitCenter)).toBeGreaterThanOrEqual(leanTo!.hitR);
+    }
+
+    for (const seed of SEEDS) {
+      const spawns = generateTerraceSpawns(seed, 1, stage1Built);
+      expect(findSpawnProblems(spawns, 1, stage1Built), `seed ${seed}`).toEqual([]);
+    }
+    expect(findSpawnProblems(DEFAULT_TERRACE_SPAWNS, 1, stage1Built)).toEqual([]);
+  });
+
+  it('pushes any weed/box overlapped by Ground Tarp → Patched Cloth Lean-to upgrade into the nearest clear open spot', () => {
+    const base = generateTerraceSpawns(22, 1, { shelterTier: 1, firepitTier: 1 });
+    /* Legacy/stale weed behind the Lean-to roof peak ({ x: 0.209, y: 0.526 }) before upgrading to T2 */
+    const withBehindPeak: TerraceSpawns = {
+      ...base,
+      'weeds-3': { x: 0.209, y: 0.526, variant: 'weeds-1' as const, scale: 1, flipX: false },
+    };
+    const t2Built = { shelterTier: 2, firepitTier: 2 };
+    expect(findSpawnProblems(withBehindPeak, 1, t2Built)).toContain('weeds-3 overlaps scenery or leaves the floor');
+
+    const repaired = repairTerraceSpawns(withBehindPeak, seededRng(3), 1, t2Built);
+    expect(findSpawnProblems(repaired, 1, t2Built)).toEqual([]);
+    expect(repaired['weeds-3']).not.toEqual(withBehindPeak['weeds-3']);
+    expect(weedSocketIndex(repaired['weeds-3'])).toBeGreaterThanOrEqual(0);
+    /* Every non-overlapping prop stays put */
+    for (const id of Object.keys(base).filter((k) => k !== 'weeds-3')) {
+      expect(repaired[id]).toEqual(withBehindPeak[id]);
+    }
+  });
+
+  it('dynamically excludes relocated Stage 3 shelter spots and taller Barrel/Planter/Grill tiers on repair & regrowth', () => {
+    const stage3Built = {
+      shelterTier: 4,
+      shelterSlotId: 'shelter-back-center' as const,
+      firepitTier: 4,
+      barrelTier: 3,
+      planterTier: 3,
+      grillTier: 4,
+    };
+    const base = generateTerraceSpawns(44, 3);
+    /* Place a weed behind Back-Center Insulated Hut & behind Trellis Garden Planter */
+    const blocked = {
+      ...base,
+      'weeds-1': { x: 0.455, y: 0.54, variant: 'weeds-2' as const, scale: 1, flipX: false },
+      'cardboard-1': { x: 0.308, y: 0.56, variant: 'cardboard-1' as const, scale: 1, flipX: true },
+    };
+    expect(findSpawnProblems(blocked, 3, stage3Built).length).toBeGreaterThanOrEqual(2);
+
+    const repaired = repairTerraceSpawns(blocked, seededRng(11), 3, stage3Built);
+    expect(findSpawnProblems(repaired, 3, stage3Built)).toEqual([]);
+    expect(aspectDist(repaired['weeds-1'], blocked['weeds-1'])).toBeLessThan(0.35);
+
+    for (const weather of ['rain', 'wind', 'clear'] as const) {
+      const regrowState = {
+        ...stage3Built,
+        terraceStage: 3 as const,
+        spawns: (() => {
+          const s = generateTerraceSpawns(17, 3, stage3Built);
+          delete s['cardboard-1'];
+          return s;
+        })(),
+        clearedWeeds: ['weeds-1', 'weeds-2', 'weeds-3'],
+        searchedBoxes: ['crate-1'],
+      };
+      const out = regrowTerraceSpawns(regrowState, weather, seededRng(7));
+      expect(findSpawnProblems(out.state.spawns!, 3, stage3Built), weather).toEqual([]);
     }
   });
 });

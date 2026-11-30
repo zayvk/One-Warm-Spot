@@ -238,7 +238,7 @@ describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
     expect(isStationUnlockedForStage(planter, 3)).toBe(true);
     expect(planter.tiers.map((t) => t.propScale)).toEqual([0.092, 0.128, 0.152]);
     const planterSpot = terraceScene.hotspots.find((h) => h.id === 'herb-planter')!;
-    expect(planterSpot.position).toEqual({ x: 0.293, y: 0.57 });
+    expect(planterSpot.position).toEqual({ x: 0.308, y: 0.615 });
     const planterStandX = planterSpot.position.x + (planterSpot.standOffset?.dx ?? 0);
     const planterStandY = planterSpot.position.y + (planterSpot.standOffset?.dy ?? 0);
     expect(planterStandX).toBeGreaterThanOrEqual(terraceScene.walkableArea.xMin);
@@ -250,9 +250,9 @@ describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
     expect(grill.assignableId).toBeUndefined();
     expect(isStationUnlockedForStage(grill, 2)).toBe(false);
     expect(isStationUnlockedForStage(grill, 3)).toBe(true);
-    expect(grill.tiers.map((t) => t.propScale)).toEqual([0.072, 0.126, 0.146, 0.172]);
+    expect(grill.tiers.map((t) => t.propScale)).toEqual([0.088, 0.126, 0.146, 0.172]);
     const grillSpot = terraceScene.hotspots.find((h) => h.id === 'cooking-grill')!;
-    expect(grillSpot.position).toEqual({ x: 0.734, y: 0.549 });
+    expect(grillSpot.position).toEqual({ x: 0.722, y: 0.595 });
     const grillStandX = grillSpot.position.x + (grillSpot.standOffset?.dx ?? 0);
     const grillStandY = grillSpot.position.y + (grillSpot.standOffset?.dy ?? 0);
     expect(grillStandX).toBeGreaterThanOrEqual(terraceScene.walkableArea.xMin);

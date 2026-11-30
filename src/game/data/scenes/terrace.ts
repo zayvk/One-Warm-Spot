@@ -344,9 +344,9 @@ const FIREPIT_POS = { x: 0.497, y: 0.765 };
 const FIREPIT_STAND = { dx: -0.056, dy: 0.014 };
 const BARREL_POS = { x: 0.918, y: 0.848 };
 const BARREL_STAND = { dx: -0.058, dy: 0.012 };
-const PLANTER_POS = { x: 0.293, y: 0.57 };
-const PLANTER_STAND = { dx: 0.036, dy: 0.038 };
-const GRILL_POS = { x: 0.734, y: 0.549 };
+const PLANTER_POS = { x: 0.308, y: 0.615 };
+const PLANTER_STAND = { dx: 0.042, dy: 0.034 };
+const GRILL_POS = { x: 0.722, y: 0.595 };
 const GRILL_STAND = { dx: -0.024, dy: 0.048 };
 /** Curated natural corners / walls where the player can place or move the Shelter */
 export type ShelterSlotId = 'shelter-back-left' | 'shelter-back-center' | 'shelter-front-left';
@@ -570,7 +570,7 @@ export const TERRACE_STATIONS: StationConfig[] = [
     baseTier: 0,
     buildStandOffset: GRILL_STAND,
     tiers: [
-      { tier: 1, name: 'Grill Rack', sprite: SCENE_PROPS.grillT1, propScale: 0.072, cost: { scrap: 1, stone: 1 }, collider: { rx: 0.03, ry: 0.016 }, standOffset: GRILL_STAND, effect: 'stones', minStage: 3 },
+      { tier: 1, name: 'Grill Rack', sprite: SCENE_PROPS.grillT1, propScale: 0.088, cost: { scrap: 1, stone: 1 }, collider: { rx: 0.03, ry: 0.016 }, standOffset: GRILL_STAND, effect: 'stones', minStage: 3 },
       { tier: 2, name: 'Camp Grill', sprite: SCENE_PROPS.grillT2, propScale: 0.126, cost: { scrap: 2, stone: 2 }, collider: { rx: 0.036, ry: 0.02 }, standOffset: GRILL_STAND, effect: 'stones', minStage: 3 },
       { tier: 3, name: 'Grill Counter', sprite: SCENE_PROPS.grillT3, propScale: 0.146, cost: { timber: 2, stone: 2, scrap: 1 }, collider: { rx: 0.042, ry: 0.024 }, standOffset: GRILL_STAND, effect: 'logs', minStage: 3 },
       { tier: 4, name: 'Hearth Kitchen', sprite: SCENE_PROPS.grillT4, propScale: 0.172, cost: { timber: 4, scrap: 2, stone: 2 }, collider: { rx: 0.046, ry: 0.025 }, standOffset: GRILL_STAND, effect: 'warm', minStage: 3 },

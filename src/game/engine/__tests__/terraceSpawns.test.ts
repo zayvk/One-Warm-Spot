@@ -412,8 +412,8 @@ describe('Stage 3 open-courtyard spawns', () => {
 
     const overlapsPlanter = {
       ...generateTerraceSpawns(12, 2),
-      'crate-1': { x: 0.293, y: 0.57, variant: 'woodcrate-1' as const, scale: 1, flipX: false },
-      'crate-2': { x: 0.734, y: 0.549, variant: 'woodcrate-2' as const, scale: 1, flipX: false },
+      'crate-1': { x: 0.308, y: 0.615, variant: 'woodcrate-1' as const, scale: 1, flipX: false },
+      'crate-2': { x: 0.722, y: 0.595, variant: 'woodcrate-2' as const, scale: 1, flipX: false },
     };
     const repaired = repairTerraceSpawns(overlapsPlanter, seededRng(5), 3);
     expect(findSpawnProblems(repaired, 3)).toEqual([]);

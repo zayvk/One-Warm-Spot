@@ -261,16 +261,18 @@ export default function PropActionMenu({
               >
                 <span>↔ Flip</span>
               </button>
-              <button
-                type="button"
-                className="ows-prop-menu__btn"
-                disabled={busy}
-                title="Move shelter to another corner"
-                onMouseEnter={!busy ? playHover : undefined}
-                onClick={() => trigger('move')}
-              >
-                <span>📍 Move</span>
-              </button>
+              {stationState.terraceStage >= 2 && (
+                <button
+                  type="button"
+                  className="ows-prop-menu__btn"
+                  disabled={busy}
+                  title="Move shelter to another corner"
+                  onMouseEnter={!busy ? playHover : undefined}
+                  onClick={() => trigger('move')}
+                >
+                  <span>📍 Move</span>
+                </button>
+              )}
             </div>
           </>
         );
@@ -278,12 +280,19 @@ export default function PropActionMenu({
       case 'firepit': {
         if (!stationState.fireLit) {
           const hasTimber = (resources.timber ?? 0) >= 1;
+          const rainy = weather === 'rain';
           return (
             <button
               type="button"
-              className="ows-prop-menu__btn ows-prop-menu__btn--primary"
+              className={rainy ? 'ows-prop-menu__btn' : 'ows-prop-menu__btn ows-prop-menu__btn--primary'}
               disabled={!hasTimber || busy}
-              title={hasTimber ? 'Light fire pit (1 🪵)' : 'Need 1 🪵 more'}
+              title={
+                rainy
+                  ? "It's too wet to light an open fire right now."
+                  : hasTimber
+                    ? 'Light fire pit (1 🪵)'
+                    : 'Need 1 🪵 more'
+              }
               onMouseEnter={hasTimber && !busy ? playHover : undefined}
               onClick={() => trigger('primary')}
             >
@@ -351,6 +360,9 @@ export default function PropActionMenu({
         )}
       </div>
 
+      {station.id === 'firepit' && !stationState.fireLit && weather === 'rain' && (
+        <p className="ows-prop-menu__hint">It's too wet to light an open fire right now.</p>
+      )}
       {nextCfg && !nextAffordable && (
         <p className="ows-prop-menu__hint">{upgradeHint}</p>
       )}

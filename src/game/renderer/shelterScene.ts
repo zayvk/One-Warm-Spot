@@ -37,7 +37,9 @@ import {
 import { RESOURCE_MAP } from '../data/resources.ts';
 import { getSceneConfig } from '../data/scenes/index.ts';
 import {
+  DEFAULT_SHELTER_SLOT_ID,
   DEFAULT_TERRACE_SPAWNS,
+  depthScale,
   EMPTY_CRATE_NOTICE,
   shelterSpotConfig,
   shouldRenderGroundShadow,
@@ -51,6 +53,7 @@ import {
   saveTerraceState,
   stationTiersOf,
   STATION_TIER_KEY,
+  weatherFireExtinguishNotice,
   type TerraceState,
 } from '../engine/terraceState.ts';
 import {
@@ -303,7 +306,7 @@ export function preloadSceneBackdrop(siteId: SiteId, terraceStage: TerraceStage 
    Anatomical Per-Pose Proportions & Shadows
    ═══════════════════════════════════════════ */
 
-const BASE_STANDING_HEIGHT_RATIO = 0.22;
+const BASE_STANDING_HEIGHT_RATIO = 0.188;
 
 const POSE_HEIGHT_SCALE: Record<TravelerPose, number> = {
   idle: 1.00,
@@ -863,7 +866,11 @@ export class ShelterScene {
     if (next.dayPhase !== prev.dayPhase || next.siteId !== prev.siteId || next.weather !== prev.weather) {
       this.refreshStationLabels();
     }
-    this.weatherLayer.setWeather(this.sceneWeather(next), next.reduceMotion);
+    const nextWeather = this.sceneWeather(next);
+    this.weatherLayer.setWeather(nextWeather, next.reduceMotion);
+    if (next.siteId === 'terrace' && this.fireLit && (nextWeather === 'rain' || nextWeather === 'wind')) {
+      this.extinguishFireFromWeather(nextWeather, true);
+    }
     const desired = this.sleepMode ? PHASE_LIGHTING.night : PHASE_LIGHTING[next.dayPhase];
     if (desired !== this.target || next.reduceMotion !== prev.reduceMotion) {
       this.startLightingTween(desired);
@@ -1096,6 +1103,11 @@ export class ShelterScene {
         });
       });
       return true;
+    }
+
+    if (action === 'primary' && hs.config.type === 'firepit' && !this.fireLit && this.sceneWeather(this.state) === 'rain') {
+      this.refuseWetFireLighting(hs);
+      return false;
     }
 
     if (action === 'extinguish' && hs.config.type === 'firepit') {
@@ -1488,6 +1500,10 @@ export class ShelterScene {
       .catch(() => { /* keep current sprite */ });
   }
 
+  private travelerDepthScale(): number {
+    return this.state.siteId === 'terrace' ? depthScale(this.targetY) : 1;
+  }
+
   private layoutTraveler(shadowBlend = 1, fromPose: TravelerPose = this.currentPose): void {
     const { x: px, y: py } = this.toPx(this.targetX, this.targetY);
     this.travelerNode.position.set(px, py);
@@ -1496,7 +1512,8 @@ export class ShelterScene {
     this.travelerNode.zIndex =
       (this.sleepMode || this.restingOnShelter) && this.sleepZ !== null ? this.sleepZ : Math.round(py);
 
-    const baseStandingHeight = this.stage.height * BASE_STANDING_HEIGHT_RATIO;
+    const dScale = this.travelerDepthScale();
+    const baseStandingHeight = this.stage.height * BASE_STANDING_HEIGHT_RATIO * dScale;
     const targetHeight = baseStandingHeight * POSE_HEIGHT_SCALE[this.currentPose];
     if (this.travelerSprite) {
       if (!this.travelerCrossfading) this.travelerSprite.alpha = 1;
@@ -1625,6 +1642,16 @@ export class ShelterScene {
     this.terrace.searchedRoomProps = [...outcome.state.searchedRoomProps];
     this.terrace.failedRoomPropsToday = [...outcome.state.failedRoomPropsToday];
     this.terrace.roomLayouts = { ...outcome.state.roomLayouts };
+
+    if (this.fireLit && !outcome.state.fireLit) {
+      this.fireLit = false;
+      this.terrace.fireLit = false;
+      setCampfireAudio(false);
+      playFireDouse();
+      this.fadeOutFireVisuals();
+      this.refreshStationLabels();
+      this.emitStationState();
+    }
 
     const ids = [...outcome.regrownWeeds, ...outcome.refreshedBoxes];
     if (ids.length === 0) return;
@@ -1796,6 +1823,14 @@ export class ShelterScene {
     this.applyLighting();
   }
 
+  private hotspotPropHeight(node: HotspotNode): number {
+    const base = this.stage.height * (node.config.propScale ?? 0);
+    if (this.state.siteId === 'terrace' && (node.config.type === 'weeds' || node.config.type === 'searchable')) {
+      return base * depthScale(node.config.position.y);
+    }
+    return base;
+  }
+
   private computeHoverLabel(node: HotspotNode): SceneHoverLabel {
     const SH = this.stage.height;
     const cfg = node.config;
@@ -1804,7 +1839,7 @@ export class ShelterScene {
       const topY = anchorY + SH * cfg.hitRect.dy + 14;
       return { text: node.labelText, x, y: topY, bottomY: anchorY + 14 };
     }
-    const propH = cfg.propScale ? SH * cfg.propScale : 44;
+    const propH = this.hotspotPropHeight(node) || 44;
     return { text: node.labelText, x, y: anchorY - Math.max(44, propH + 10), bottomY: anchorY + 14 };
   }
 
@@ -1825,7 +1860,7 @@ export class ShelterScene {
   private applyHotspotSpriteScale(node: HotspotNode): void {
     const sprite = node.propSprite;
     if (!sprite || !node.config.propScale || sprite.texture === Texture.EMPTY) return;
-    const pH = this.stage.height * node.config.propScale;
+    const pH = this.hotspotPropHeight(node);
     const baseScale = pH / (sprite.texture.height || 100);
     const hoverScale = node.hovered && !this.state.reduceMotion ? 1.03 : 1;
     const signX = node.config.flipX ? -1 : 1;
@@ -1833,11 +1868,11 @@ export class ShelterScene {
   }
 
   private drawBlueprint(node: HotspotNode): number {
-    if (!node.blueprint) return 22;
+    if (!node.blueprint) return 18;
     const { width: SW, height: SH } = this.stage;
     const scale = Math.max(0.75, Math.min(1.15, Math.min(SW / 1376, SH / 768)));
-    const rx = Math.round(21 * scale);
-    const ry = Math.round(10.5 * scale);
+    const rx = Math.round(17 * scale);
+    const ry = Math.round(8.5 * scale);
     const active = node.hovered;
     node.blueprint.clear();
     node.blueprint
@@ -2116,8 +2151,81 @@ export class ShelterScene {
     this.applyLighting();
   }
 
+  private refuseWetFireLighting(node: HotspotNode): void {
+    playLocked();
+    this.onNotice?.("It's too wet to light an open fire right now.", '🌧️');
+    this.showFloatingText(this.stationTop(node, 0.6), 'Too wet to light');
+  }
+
+  private fadeOutFireVisuals(): void {
+    const flames = this.fireFlames;
+    const glow = this.fireGlow;
+    if (this.state.reduceMotion) {
+      if (flames) {
+        flames.alpha = 0;
+        flames.clear();
+      }
+      if (glow) {
+        glow.alpha = 0;
+        glow.visible = false;
+      }
+      return;
+    }
+    const startGlowAlpha = glow ? glow.alpha : 0;
+    const start = performance.now();
+    const fadeOut = () => {
+      if (this.disposed || this.fireLit) return;
+      const p = Math.min(1, (performance.now() - start) / 360);
+      if (flames && !flames.destroyed) flames.alpha = 1 - p;
+      if (glow && !glow.destroyed) glow.alpha = startGlowAlpha * (1 - p);
+      if (p < 1) {
+        requestAnimationFrame(fadeOut);
+      } else {
+        if (flames && !flames.destroyed) flames.clear();
+        if (glow && !glow.destroyed) glow.visible = false;
+      }
+    };
+    requestAnimationFrame(fadeOut);
+  }
+
+  private extinguishFireFromWeather(weather: Weather, notify = true): void {
+    if (!this.fireLit || (weather !== 'rain' && weather !== 'wind')) return;
+    this.fireLit = false;
+    this.terrace.fireLit = false;
+    saveTerraceState(this.terrace);
+    setCampfireAudio(false);
+    playFireDouse();
+    this.fadeOutFireVisuals();
+    if (this.currentPose === 'sit' && !this.interactionLock) {
+      this.setPose('idle');
+    }
+    this.refreshStationLabels();
+    this.emitStationState();
+    if (notify) {
+      const msg = weatherFireExtinguishNotice(weather);
+      if (msg) {
+        this.onNotice?.(msg, weather === 'rain' ? '🌧️' : '🍃');
+        const fp = this.firepitNode();
+        if (fp) {
+          this.showFloatingText(
+            this.stationTop(fp, 0.7),
+            weather === 'rain' ? 'Rain doused fire' : 'Gusts blew out fire',
+          );
+        }
+      }
+    }
+  }
+
   private interactFirepit(node: HotspotNode): void {
     if (!this.fireLit) {
+      if (this.sceneWeather(this.state) === 'rain') {
+        this.refuseWetFireLighting(node);
+        this.setPose('idle');
+        this.after(200, () => {
+          this.interactionLock = false;
+        });
+        return;
+      }
       /* Lighting the fire burns a piece of firewood */
       if (!(this.onSpend?.({ timber: 1 }) ?? true)) {
         this.onNotice?.('Need 1 Timber to light the fire', '🪵');
@@ -2157,35 +2265,7 @@ export class ShelterScene {
     this.refreshStationLabels();
     this.emitStationState();
     this.setPose('idle');
-
-    const flames = this.fireFlames;
-    const glow = this.fireGlow;
-    if (this.state.reduceMotion) {
-      if (flames) {
-        flames.alpha = 0;
-        flames.clear();
-      }
-      if (glow) {
-        glow.alpha = 0;
-        glow.visible = false;
-      }
-    } else {
-      const startGlowAlpha = glow ? glow.alpha : 0;
-      const start = performance.now();
-      const fadeOut = () => {
-        if (this.disposed || this.fireLit) return;
-        const p = Math.min(1, (performance.now() - start) / 360);
-        if (flames && !flames.destroyed) flames.alpha = 1 - p;
-        if (glow && !glow.destroyed) glow.alpha = startGlowAlpha * (1 - p);
-        if (p < 1) {
-          requestAnimationFrame(fadeOut);
-        } else {
-          if (flames && !flames.destroyed) flames.clear();
-          if (glow && !glow.destroyed) glow.visible = false;
-        }
-      };
-      requestAnimationFrame(fadeOut);
-    }
+    this.fadeOutFireVisuals();
 
     this.after(360, () => {
       this.interactionLock = false;
@@ -2483,7 +2563,8 @@ export class ShelterScene {
 
   /** Normalized point above a station's sprite (fraction 0–1 of its height) */
   private stationTop(hs: HotspotNode, fraction: number): { x: number; y: number } {
-    const scale = hs.config.propScale ?? 0.05;
+    const hPx = this.hotspotPropHeight(hs);
+    const scale = hPx > 0 && this.stage.height > 0 ? hPx / this.stage.height : (hs.config.propScale ?? 0.05);
     return { x: hs.config.position.x, y: hs.config.position.y - scale * fraction };
   }
 
@@ -2505,17 +2586,23 @@ export class ShelterScene {
     });
   }
 
-  /** Sync visibility & labels of the 3 curated Shelter placement corners */
+  /** Sync visibility & labels of Shelter spots for the active restoration stage */
   private syncShelterSpots(): void {
     if (this.state.siteId !== 'terrace') return;
+    const stage = this.terrace.terraceStage;
     const shelterTier = this.tierOf('shelter');
+    if (shelterTier === 0 && stage === 1 && this.terrace.shelterSlotId !== DEFAULT_SHELTER_SLOT_ID) {
+      this.terrace.shelterSlotId = DEFAULT_SHELTER_SLOT_ID;
+      saveTerraceState(this.terrace);
+    }
     const showAllUnbuilt = shelterTier === 0;
     const showRelocate = shelterTier > 0 && this.movingShelter;
 
     for (const spot of TERRACE_SHELTER_SPOTS) {
       const node = this.hotspots.find((h) => h.config.id === spot.id);
       if (!node) continue;
-      const visible = showAllUnbuilt || (showRelocate && spot.id !== this.terrace.shelterSlotId);
+      const unlocked = (spot.minStage ?? 1) <= stage;
+      const visible = unlocked && (showAllUnbuilt || (showRelocate && spot.id !== this.terrace.shelterSlotId));
       node.root.visible = visible;
       node.root.eventMode = visible ? 'static' : 'none';
       if (node.blueprint) node.blueprint.visible = visible;
@@ -3015,8 +3102,14 @@ export class ShelterScene {
       return;
     }
     const ts = this.terrace;
+    const weatherNow = this.sceneWeather(this.state);
 
-    if (ts.fireLit) {
+    if (ts.fireLit && (weatherNow === 'rain' || weatherNow === 'wind')) {
+      ts.fireLit = false;
+      saveTerraceState(ts);
+      this.fireLit = false;
+      setCampfireAudio(false);
+    } else if (ts.fireLit) {
       this.fireLit = true;
       setCampfireAudio(true, this.fireProfile().crackle);
       const fp = this.hotspots.find((h) => h.config.id === 'firepit');
@@ -3136,13 +3229,13 @@ export class ShelterScene {
         hs.root.hitArea = new Circle(0, 0, Math.max(24, rx));
         if (hs.propShadow) hs.propShadow.visible = false;
       } else if (hs.propSprite && hs.config.propScale && hs.propSprite.texture !== Texture.EMPTY) {
-        const pH = SH * hs.config.propScale;
+        const pH = this.hotspotPropHeight(hs);
         const pScale = pH / (hs.propSprite.texture.height || 100);
         this.applyHotspotSpriteScale(hs);
 
         const pW = hs.propSprite.texture.width * pScale;
         this.layoutHotspotShadow(hs, pW);
-        const hitRadius = Math.max(30, Math.max(pW, pH) * 0.52);
+        const hitRadius = Math.max(26, Math.max(pW, pH) * 0.52);
         hs.root.hitArea = new Circle(0, -pH * 0.48, hitRadius);
       } else if (hs.propShadow) {
         hs.propShadow.visible = false;
@@ -3324,7 +3417,7 @@ export class ShelterScene {
     if (this.currentPose === 'idle' && this.travelerSprite && !this.state.reduceMotion) {
       this.breathPhase += dt / 1000;
       const breathScale = 1 + 0.015 * Math.sin(this.breathPhase * 1.7);
-      const targetH = this.stage.height * BASE_STANDING_HEIGHT_RATIO * POSE_HEIGHT_SCALE.idle;
+      const targetH = this.stage.height * BASE_STANDING_HEIGHT_RATIO * this.travelerDepthScale() * POSE_HEIGHT_SCALE.idle;
       const tex = this.travelerSprite.texture;
       const baseScale = (targetH / (tex.height || 1)) * this.poseScaleMultiplier;
       this.travelerSprite.scale.y = baseScale * breathScale;

@@ -4,19 +4,19 @@ import {
   DEFAULT_TERRACE_SPAWNS,
   FRESH_CRATE_VARIANTS,
   TERRACE_BOX_IDS,
+  TERRACE_BOX_ZONES,
   TERRACE_CARDBOARD_IDS,
   TERRACE_CRATE_IDS,
-  TERRACE_ORGANIC_ZONES,
   TERRACE_SPAWN_RULES,
   TERRACE_WEED_IDS,
+  TERRACE_WEED_SOCKETS,
   TERRACE_WEED_VARIANTS,
   WIND_CARDBOARD_VARIANTS,
-  terraceScene,
+  depthScale,
   terraceVariantConfig,
   isBoxVariant,
-  isCardboardVariant,
-  isCrateVariant,
   type SpawnZoneRect,
+  type TerracePoint,
   type TerracePropSpawn,
   type TerracePropVariant,
   type TerraceSpawns,
@@ -47,7 +47,8 @@ function shuffle<T>(items: readonly T[], rng: Rng): T[] {
   return out;
 }
 
-const { aspect, bounds, noSpawn, keepClear, gap, perimeterBand } = TERRACE_SPAWN_RULES;
+const { aspect, keepClear, gap } = TERRACE_SPAWN_RULES;
+const SOCKET_EPS = 1e-4;
 
 /** Distance in stage-height units (x is stretched by the stage aspect) */
 function stageDist(a: { x: number; y: number }, b: { x: number; y: number }): number {
@@ -55,56 +56,51 @@ function stageDist(a: { x: number; y: number }, b: { x: number; y: number }): nu
 }
 
 function spawnRadius(s: TerracePropSpawn): number {
-  return terraceVariantConfig(s.variant).spawnRadius * s.scale;
+  return terraceVariantConfig(s.variant).spawnRadius * s.scale * depthScale(s.y);
 }
 
-/** Is a prop of radius `r` (stage-height units) at (x, y) clear of walls, structures and the entry path? */
-function isClearOfScenery(x: number, y: number, r: number): boolean {
-  if (x < bounds.xMin || x > bounds.xMax || y < bounds.yMin || y > bounds.yMax) return false;
-  const rx = r / aspect;
-  for (const z of noSpawn) {
-    if (x > z.xMin - rx && x < z.xMax + rx && y > z.yMin - r && y < z.yMax + r) return false;
-  }
-  for (const ob of terraceScene.obstacles ?? []) {
-    if (ob.shape === 'ellipse') {
-      const dx = (x - ob.x) / (ob.rx + rx);
-      const dy = (y - ob.y) / (ob.ry + r);
-      if (dx * dx + dy * dy < 1) return false;
-    } else if (x > ob.xMin - rx && x < ob.xMax + rx && y > ob.yMin - r && y < ob.yMax + r) {
-      return false;
-    }
-  }
+function matchesSocket(a: { x: number; y: number }, b: TerracePoint): boolean {
+  return Math.abs(a.x - b.x) < SOCKET_EPS && Math.abs(a.y - b.y) < SOCKET_EPS;
+}
+
+export function weedSocketIndex(pt: { x: number; y: number }): number {
+  return TERRACE_WEED_SOCKETS.findIndex((s) => matchesSocket(pt, s));
+}
+
+export function boxZoneIndex(pt: { x: number; y: number }): number {
+  return TERRACE_BOX_ZONES.findIndex(
+    (z) => pt.x >= z.xMin && pt.x <= z.xMax && pt.y >= z.yMin && pt.y <= z.yMax,
+  );
+}
+
+/** Whether a point of radius `r` clears fixed Stage 1 structures, stand spots, and stairwell path */
+function isClearOfStructures(x: number, y: number, r: number): boolean {
   return keepClear.every((z) => stageDist({ x, y }, z) >= z.r + r);
 }
 
-/**
- * How far a point sits from the rooftop perimeter — the left/back walls, the
- * front & right edges and the front-left brick steps (lower = hugging an edge).
- */
+/** Distance from the curated Stage 1 courtyard edge envelope */
 export function perimeterDistance(x: number, y: number): number {
-  const leftWallX = 0.2 * Math.sqrt(Math.max(0, 1 - ((y - 0.5) / 0.2) ** 2));
-  const edges = [y - bounds.yMin, bounds.yMax - y, (bounds.xMax - x) * aspect, (x - leftWallX) * aspect];
-  for (const z of noSpawn) {
-    const dx = Math.max(0, z.xMin - x, x - z.xMax) * aspect;
-    const dy = Math.max(0, z.yMin - y, y - z.yMax);
-    edges.push(Math.hypot(dx, dy));
-  }
-  return Math.min(...edges);
+  return Math.min(y - 0.496, 0.972 - y, (0.93 - x) * aspect, (x - 0.2) * aspect);
 }
 
 function isSpawnClear(spawn: TerracePropSpawn): boolean {
-  return isClearOfScenery(spawn.x, spawn.y, spawnRadius(spawn));
+  const r = spawnRadius(spawn);
+  if (isBoxVariant(spawn.variant)) {
+    return boxZoneIndex(spawn) >= 0 && isClearOfStructures(spawn.x, spawn.y, r);
+  }
+  return weedSocketIndex(spawn) >= 0 && isClearOfStructures(spawn.x, spawn.y, r);
 }
 
 function crowds(a: TerracePropSpawn, b: TerracePropSpawn): boolean {
+  if (!isBoxVariant(a.variant) && !isBoxVariant(b.variant) && matchesSocket(a, b)) return true;
   return stageDist(a, b) < spawnRadius(a) + spawnRadius(b) + gap;
 }
 
 /**
- * Every rule a layout must satisfy: both wooden crates and all 6 weeds present (cartons
- * are optional — present only while on the roof), every prop inside the open floor,
- * clear of walls, fixed structures and the entry path, and never crowding each other.
- * Returns human-readable problems (empty = valid).
+ * Every rule a Stage 1 layout must satisfy: both wooden crates and all 6 weeds present
+ * (cartons optional), every weed seated cleanly on one of the 13 measured weed sockets,
+ * every crate/carton inside one of the 4 measured box zones, clear of fixed stations and
+ * never crowding each other. Returns human-readable problems (empty = valid).
  */
 export function findSpawnProblems(spawns: TerraceSpawns): string[] {
   const problems: string[] = [];
@@ -125,11 +121,8 @@ export function findSpawnProblems(spawns: TerraceSpawns): string[] {
   return problems;
 }
 
-const MAX_LAYOUT_ATTEMPTS = 12;
-const MAX_PROP_SAMPLES = 2200;
-/* Boxes pick the tightest of a few perimeter spots (corners); weeds scatter anywhere along the edges */
-const BOX_CANDIDATES = 4;
-const WEED_CANDIDATES = 1;
+const MAX_LAYOUT_ATTEMPTS = 16;
+const MAX_BOX_SAMPLES = 1800;
 
 interface PlaceOptions {
   variant: TerracePropVariant;
@@ -138,6 +131,7 @@ interface PlaceOptions {
   rng: Rng;
   scale?: number;
   flipX?: boolean;
+  avoidPoint?: TerracePoint;
 }
 
 function pickZone(zones: readonly SpawnZoneRect[], rng: Rng): SpawnZoneRect {
@@ -150,72 +144,50 @@ function pickZone(zones: readonly SpawnZoneRect[], rng: Rng): SpawnZoneRect {
   return zones[zones.length - 1];
 }
 
-function sampleOrganicPoint(
-  variant: TerracePropVariant,
-  others: readonly TerracePropSpawn[],
-  rng: Rng,
-  attempt: number,
-): { x: number; y: number } {
-  /* Prefer organic zone points first, widening to full bounds after 350 draws so dense rooftops never run dry */
-  if (attempt >= 350) {
-    return {
-      x: bounds.xMin + rng() * (bounds.xMax - bounds.xMin),
-      y: bounds.yMin + rng() * (bounds.yMax - bounds.yMin),
-    };
-  }
-  const category = isCrateVariant(variant) ? 'crate' : isCardboardVariant(variant) ? 'cardboard' : 'weeds';
-  /* Occasionally tuck a cardboard carton naturally beside an already-placed crate */
-  if (category === 'cardboard' && rng() < 0.22) {
-    const crates = others.filter((o) => isCrateVariant(o.variant));
-    if (crates.length > 0) {
-      const anchor = crates[Math.floor(rng() * crates.length)];
-      const angle = rng() * Math.PI * 2;
-      const dist = 0.08 + rng() * 0.08;
-      return {
-        x: Math.max(bounds.xMin, Math.min(bounds.xMax, anchor.x + (Math.cos(angle) * dist) / aspect)),
-        y: Math.max(bounds.yMin, Math.min(bounds.yMax, anchor.y + Math.sin(angle) * dist)),
-      };
-    }
-  }
-  const zone = pickZone(TERRACE_ORGANIC_ZONES[category], rng);
-  return {
-    x: zone.xMin + rng() * (zone.xMax - zone.xMin),
-    y: zone.yMin + rng() * (zone.yMax - zone.yMin),
-  };
-}
-
-/**
- * Find a collision-safe spot for one prop: inside the open floor, clear of walls,
- * stations, stand spots and the stairwell path, and never crowding `others`.
- * Samples organic perimeter/crack zones first and keeps >=95% perimeter hugging.
- */
-function placeProp({ variant, others, rng, scale, flipX }: PlaceOptions): TerracePropSpawn | null {
+function placeWeedAtSocket({ variant, others, rng, scale, flipX, avoidPoint }: PlaceOptions): TerracePropSpawn | null {
   const s = scale ?? 0.92 + rng() * 0.16;
   const flip = flipX ?? rng() < 0.5;
-  const candidates = isBoxVariant(variant) ? BOX_CANDIDATES : WEED_CANDIDATES;
-  let best: TerracePropSpawn | null = null;
-  let fallback: TerracePropSpawn | null = null;
-  let found = 0;
+  const candidates = shuffle(TERRACE_WEED_SOCKETS, rng);
 
-  for (let n = 0; n < MAX_PROP_SAMPLES && found < candidates; n++) {
-    const pt = sampleOrganicPoint(variant, others, rng, n);
+  for (const socket of candidates) {
+    if (avoidPoint && matchesSocket(socket, avoidPoint)) continue;
     const spawn: TerracePropSpawn = {
-      x: pt.x,
-      y: pt.y,
+      x: socket.x,
+      y: socket.y,
       variant,
       scale: s,
       flipX: flip,
     };
-    if (!isSpawnClear(spawn) || others.some((o) => crowds(o, spawn))) continue;
-    const d = perimeterDistance(spawn.x, spawn.y);
-    if (d > perimeterBand) {
-      if (!fallback || d < perimeterDistance(fallback.x, fallback.y)) fallback = spawn;
-      continue;
-    }
-    found++;
-    if (!best || d < perimeterDistance(best.x, best.y)) best = spawn;
+    if (!isSpawnClear(spawn)) continue;
+    if (others.some((o) => crowds(o, spawn))) continue;
+    return spawn;
   }
-  return best ?? fallback;
+  return null;
+}
+
+function placeBoxInZone({ variant, others, rng, scale, flipX }: PlaceOptions): TerracePropSpawn | null {
+  const s = scale ?? 0.92 + rng() * 0.16;
+  const flip = flipX ?? rng() < 0.5;
+  const occupiedZoneIndices = new Set(
+    others.filter((o) => isBoxVariant(o.variant)).map((o) => boxZoneIndex(o)).filter((idx) => idx >= 0),
+  );
+  const emptyZones = TERRACE_BOX_ZONES.filter((_, idx) => !occupiedZoneIndices.has(idx));
+
+  for (let attempt = 0; attempt < MAX_BOX_SAMPLES; attempt++) {
+    const pool = attempt < 600 && emptyZones.length > 0 ? emptyZones : TERRACE_BOX_ZONES;
+    const zone = pickZone(pool, rng);
+    const x = zone.xMin + rng() * (zone.xMax - zone.xMin);
+    const y = zone.yMin + rng() * (zone.yMax - zone.yMin);
+    const spawn: TerracePropSpawn = { x, y, variant, scale: s, flipX: flip };
+    if (!isSpawnClear(spawn)) continue;
+    if (others.some((o) => crowds(o, spawn))) continue;
+    return spawn;
+  }
+  return null;
+}
+
+function placeProp(opts: PlaceOptions): TerracePropSpawn | null {
+  return isBoxVariant(opts.variant) ? placeBoxInZone(opts) : placeWeedAtSocket(opts);
 }
 
 /** Cartons on the roof at the start of a run */
@@ -248,9 +220,9 @@ function tryLayout(rng: Rng): TerraceSpawns | null {
 
 /**
  * Fresh randomized Terrace layout: the 2 heavy wooden crates (one of each crate sprite)
- * and 1–2 light cardboard cartons, biased toward edges & corners, plus 6 weeds (two of
- * each sprite), with 0.92–1.08× scale and random flips. Falls back to the hand-placed
- * layout if no fit is found.
+ * and 1–2 light cardboard cartons placed inside the 4 measured box zones, plus 6 weeds
+ * seated exclusively on unused sockets from the 13 measured crack/parapet sockets.
+ * Falls back to the hand-placed Stage 1 layout if no fit is found.
  */
 export function generateTerraceSpawns(seed: number = Math.floor(Math.random() * 2 ** 32)): TerraceSpawns {
   const rng = seededRng(seed);
@@ -264,8 +236,8 @@ export function generateTerraceSpawns(seed: number = Math.floor(Math.random() * 
 const SPAWN_IDS: readonly string[] = [...TERRACE_BOX_IDS, ...TERRACE_WEED_IDS];
 
 /**
- * Keep every valid prop where it is and move only the ones that now overlap
- * scenery or each other (e.g. a layout saved before the stations were recomposed).
+ * Keep every valid prop where it is and move only the ones that sit off-socket,
+ * outside the 4 zones, overlap fixed scenery, or crowd another prop.
  * Returns the same object when nothing needs to move.
  */
 export function repairTerraceSpawns(spawns: TerraceSpawns, rng: Rng = Math.random): TerraceSpawns {
@@ -325,12 +297,9 @@ function pick<T>(items: readonly T[], rng: Rng): T {
 
 /**
  * A new morning on the rooftop, shaped only by the night's `weather`:
- * - **clear:** 1 cleared weed patch sprouts back (if any were cleared); no boxes;
- * - **rain:** 2–3 cleared weed patches sprout back; no boxes;
- * - **wind:** 1–2 light cardboard cartons blow in (up to 3 on the roof); no weeds.
- * Wooden crates are never moved or replaced. New spots (fresh art, size & flip) use the
- * same collision-safe, perimeter-hugging placement as fresh layouts, so nothing ever
- * overlaps stations or other props and the 6-weed / 3-carton caps hold by construction.
+ * - **clear:** 1 cleared weed patch sprouts back into an unused crack socket; no boxes;
+ * - **rain:** 2–3 cleared weed patches sprout back into unused crack sockets; no boxes;
+ * - **wind:** 1–2 light cardboard cartons blow into the 4 measured box zones (up to 3 total); no weeds.
  */
 export function regrowTerraceSpawns<T extends RegrowableRooftop>(
   state: T,
@@ -342,10 +311,14 @@ export function regrowTerraceSpawns<T extends RegrowableRooftop>(
   const regrownWeeds: string[] = [];
   const refreshedBoxes: string[] = [];
 
-  /* The moving prop's old spot is freed; every other spawn (even a cleared weed) stays reserved */
   const placeAt = (id: string, variant: TerracePropVariant): boolean => {
     const others = Object.entries(spawns).filter(([k]) => k !== id).map(([, s]) => s);
-    const spawn = placeProp({ variant, others, rng });
+    const spawn = placeProp({
+      variant,
+      others,
+      rng,
+      avoidPoint: spawns[id],
+    });
     if (!spawn) return false;
     spawns[id] = spawn;
     return true;

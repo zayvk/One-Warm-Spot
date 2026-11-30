@@ -12,6 +12,7 @@ vi.hoisted(() => {
 });
 
 import {
+  extinguishOpenFireInWeather,
   freshTerraceState,
   isSpotFailedToday,
   loadTerraceState,
@@ -19,6 +20,7 @@ import {
   resetFloorSpotsForNewDay,
   saveTerraceState,
   validateTerraceState,
+  weatherFireExtinguishNotice,
   withSpotFailedToday,
 } from '../terraceState.ts';
 import { spendResources } from '../progression.ts';
@@ -80,7 +82,7 @@ describe('parseTerraceState', () => {
       searchedRoomProps: [],
       failedRoomPropsToday: [],
       roomLayouts: {},
-      shelterSlotId: 'shelter-back-left',
+      shelterSlotId: 'shelter-front-left',
       shelterFlipX: false,
     });
   });
@@ -245,18 +247,18 @@ describe('parseTerraceState', () => {
 
     const { shelterSlotId: _s, shelterFlipX: _f, ...older } = placed;
     expect(parseTerraceState(JSON.stringify(older))).toMatchObject({
-      shelterSlotId: 'shelter-back-left',
+      shelterSlotId: 'shelter-front-left',
       shelterFlipX: false,
     });
     expect(validateTerraceState(older)).toMatchObject({
-      shelterSlotId: 'shelter-back-left',
+      shelterSlotId: 'shelter-front-left',
       shelterFlipX: false,
     });
 
     expect(validateTerraceState({ ...base, shelterSlotId: 'roof-corner-99' })).toBeNull();
     expect(validateTerraceState({ ...base, shelterFlipX: 'yes' })).toBeNull();
     expect(parseTerraceState(JSON.stringify({ shelterSlotId: 'nope', shelterFlipX: 'yes' }))).toMatchObject({
-      shelterSlotId: 'shelter-back-left',
+      shelterSlotId: 'shelter-front-left',
       shelterFlipX: false,
     });
   });
@@ -465,6 +467,38 @@ describe('downstairs floor spot resets & failedTodaySpots', () => {
       expect(after.repairedSpots).toEqual(['f1-apt-1a']);
       const latestNotice = useGameStore.getState().notices.at(-1);
       expect(latestNotice?.body).toContain('Rain shorted out downstairs wiring.');
+    });
+
+    it('extinguishes lit open-air fire pits in Rain and Wind (overnight & helper) while leaving Clear fires lit', () => {
+      const lit = { ...freshTerraceState(3), fireLit: true };
+      expect(extinguishOpenFireInWeather(lit, 'clear')).toEqual({ state: lit, extinguished: false });
+      expect(weatherFireExtinguishNotice('clear')).toBeNull();
+
+      const rainOut = extinguishOpenFireInWeather(lit, 'rain');
+      expect(rainOut.extinguished).toBe(true);
+      expect(rainOut.state.fireLit).toBe(false);
+      expect(weatherFireExtinguishNotice('rain')).toBe('The rain doused your open fire pit.');
+
+      const windOut = extinguishOpenFireInWeather(lit, 'wind');
+      expect(windOut.extinguished).toBe(true);
+      expect(windOut.state.fireLit).toBe(false);
+      expect(weatherFireExtinguishNotice('wind')).toBe('Strong gusts blew out your open fire pit.');
+
+      useGameStore.getState().chooseSite('terrace');
+      saveTerraceState({ ...freshTerraceState(15), fireLit: true });
+      const windSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9);
+      useGameStore.getState().sleepAtShelter();
+      windSpy.mockRestore();
+
+      expect(loadTerraceState().fireLit).toBe(false);
+      expect(useGameStore.getState().notices.at(-1)?.body).toContain('Strong gusts blew out your open fire pit.');
+
+      saveTerraceState({ ...freshTerraceState(15), fireLit: true });
+      const clearSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+      useGameStore.getState().sleepAtShelter();
+      clearSpy.mockRestore();
+
+      expect(loadTerraceState().fireLit).toBe(true);
     });
   });
 });

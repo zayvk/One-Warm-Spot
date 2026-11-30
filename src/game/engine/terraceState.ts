@@ -524,6 +524,24 @@ export function resetFloorSpotsForNewDay(repairedSpots: readonly string[], weath
   });
 }
 
+/** Calm notice explaining why shifting or overnight weather put out an open-air fire */
+export function weatherFireExtinguishNotice(weather: Weather): string | null {
+  if (weather === 'rain') return 'The rain doused your open fire pit.';
+  if (weather === 'wind') return 'Strong gusts blew out your open fire pit.';
+  return null;
+}
+
+/** Open-air fire pits cannot stay burning through Rain or Strong Wind */
+export function extinguishOpenFireInWeather(
+  state: TerraceState,
+  weather: Weather,
+): { state: TerraceState; extinguished: boolean } {
+  if (!state.fireLit || (weather !== 'rain' && weather !== 'wind')) {
+    return { state, extinguished: false };
+  }
+  return { state: { ...state, fireLit: false }, extinguished: true };
+}
+
 /**
  * The whole downstairs morning reset: weather re-locks spots (`resetFloorSpotsForNewDay`),
  * yesterday's losses unlock, and every re-locked door forgets its room interior — so

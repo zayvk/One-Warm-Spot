@@ -2,45 +2,49 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_CARDBOARD,
   WEEDS_REGROWN,
+  boxZoneIndex,
   findSpawnProblems,
   generateTerraceSpawns,
-  perimeterDistance,
   regrowTerraceSpawns,
   repairTerraceSpawns,
   seededRng,
+  weedSocketIndex,
 } from '../terraceSpawns.ts';
 import {
+  DEFAULT_SHELTER_SLOT_ID,
   DEFAULT_TERRACE_SPAWNS,
   FRESH_CRATE_VARIANTS,
   TERRACE_BOX_IDS,
-  TERRACE_BUILD_SLOTS,
+  TERRACE_BOX_ZONES,
   TERRACE_CARDBOARD_IDS,
   TERRACE_CRATE_IDS,
-  TERRACE_ORGANIC_ZONES,
-  TERRACE_SHELTER_SPOTS,
   TERRACE_SPAWN_RULES,
   TERRACE_STATIONS,
   TERRACE_WEED_IDS,
+  TERRACE_WEED_SOCKETS,
   WIND_CARDBOARD_VARIANTS,
+  depthScale,
   isBoxVariant,
   isCrateVariant,
+  shelterSpotConfig,
   terraceScene,
 } from '../../data/scenes/terrace.ts';
 
 const SEEDS = Array.from({ length: 250 }, (_, i) => i * 7919 + 1);
 
 describe('generateTerraceSpawns', () => {
-  it('always places both crates, 1–2 cartons and 6 weeds inside the open floor, clear of walls, structures and each other', () => {
+  it('always places both crates and 1–2 cartons in the 4 box zones and 6 weeds on distinct exact sockets', () => {
     for (const seed of SEEDS) {
       const spawns = generateTerraceSpawns(seed);
       expect(findSpawnProblems(spawns), `seed ${seed}`).toEqual([]);
-      const { bounds } = TERRACE_SPAWN_RULES;
-      for (const s of Object.values(spawns)) {
-        expect(s.x).toBeGreaterThanOrEqual(bounds.xMin);
-        expect(s.x).toBeLessThanOrEqual(bounds.xMax);
-        expect(s.y).toBeGreaterThanOrEqual(bounds.yMin);
-        expect(s.y).toBeLessThanOrEqual(bounds.yMax);
+      for (const id of TERRACE_BOX_IDS) {
+        const s = spawns[id];
+        if (!s) continue;
+        expect(boxZoneIndex(s), `${id} seed ${seed}`).toBeGreaterThanOrEqual(0);
       }
+      const usedSockets = TERRACE_WEED_IDS.map((id) => weedSocketIndex(spawns[id]));
+      for (const idx of usedSockets) expect(idx, `seed ${seed}`).toBeGreaterThanOrEqual(0);
+      expect(new Set(usedSockets).size, `seed ${seed}`).toBe(TERRACE_WEED_IDS.length);
     }
   });
 
@@ -80,23 +84,21 @@ describe('generateTerraceSpawns', () => {
     expect(layouts.size).toBe(20);
   });
 
-  it('keeps every box and weed clear of every station anchor and its stand spot', () => {
+  it('keeps every box and weed clear of Stage 1 fixed stations and stand spots', () => {
     const { aspect } = TERRACE_SPAWN_RULES;
+    const firepit = TERRACE_STATIONS.find((s) => s.id === 'firepit')!;
+    const firepitPos = terraceScene.hotspots.find((h) => h.id === firepit.hotspotId)!.position;
+    const firepitStand = firepit.buildStandOffset ?? { dx: 0, dy: 0 };
+    const primaryShelter = shelterSpotConfig(DEFAULT_SHELTER_SLOT_ID);
     const anchors = [
-      ...TERRACE_STATIONS.filter((s) => s.hotspotId).map((s) => {
-        const pos = terraceScene.hotspots.find((h) => h.id === s.hotspotId)!.position;
-        const stand = s.buildStandOffset ?? { dx: 0, dy: 0 };
-        return [pos, { x: pos.x + stand.dx, y: pos.y + stand.dy }];
-      }),
-      ...TERRACE_BUILD_SLOTS.map((slot) => [
-        slot.position,
-        { x: slot.position.x + slot.standOffset.dx, y: slot.position.y + slot.standOffset.dy },
-      ]),
-      ...TERRACE_SHELTER_SPOTS.map((spot) => [
-        spot.position,
-        { x: spot.position.x + spot.restOffset.dx, y: spot.position.y + spot.restOffset.dy },
-      ]),
-    ].flat();
+      firepitPos,
+      { x: firepitPos.x + firepitStand.dx, y: firepitPos.y + firepitStand.dy },
+      primaryShelter.position,
+      {
+        x: primaryShelter.position.x + primaryShelter.restOffset.dx,
+        y: primaryShelter.position.y + primaryShelter.restOffset.dy,
+      },
+    ];
     for (const seed of SEEDS) {
       for (const s of Object.values(generateTerraceSpawns(seed))) {
         for (const a of anchors) {
@@ -106,41 +108,62 @@ describe('generateTerraceSpawns', () => {
     }
   });
 
-  it('defines organic crack, parapet, and corner spawn zones inside the floor bounds', () => {
-    const { bounds } = TERRACE_SPAWN_RULES;
-    for (const zones of Object.values(TERRACE_ORGANIC_ZONES)) {
-      expect(zones.length).toBeGreaterThanOrEqual(4);
-      for (const z of zones) {
-        expect(z.xMin).toBeLessThan(z.xMax);
-        expect(z.yMin).toBeLessThan(z.yMax);
-        expect(z.yMin).toBeGreaterThanOrEqual(bounds.yMin);
-        expect(z.yMax).toBeLessThanOrEqual(bounds.yMax);
-      }
+  it('defines the exact 13 Stage 1 weed sockets and 4 box/crate rectangular zones cleanly', () => {
+    expect(TERRACE_WEED_SOCKETS).toHaveLength(13);
+    for (const socket of TERRACE_WEED_SOCKETS) {
+      expect(socket.x).toBeGreaterThanOrEqual(0.2);
+      expect(socket.x).toBeLessThanOrEqual(0.95);
+      expect(socket.y).toBeGreaterThanOrEqual(0.49);
+      expect(socket.y).toBeLessThanOrEqual(0.85);
+    }
+    expect(TERRACE_BOX_ZONES).toHaveLength(4);
+    for (const z of TERRACE_BOX_ZONES) {
+      expect(z.xMin).toBeLessThan(z.xMax);
+      expect(z.yMin).toBeLessThan(z.yMax);
     }
   });
 
-  it('strongly prefers the rooftop perimeter over the open middle', () => {
-    let onEdge = 0;
-    let total = 0;
+  it('distributes boxes across all 4 zones and exercises all 13 weed sockets across seeds', () => {
+    const seenZones = new Set<number>();
+    const seenSockets = new Set<number>();
     for (const seed of SEEDS) {
-      for (const s of Object.values(generateTerraceSpawns(seed))) {
-        total++;
-        if (perimeterDistance(s.x, s.y) <= TERRACE_SPAWN_RULES.perimeterBand) onEdge++;
+      const spawns = generateTerraceSpawns(seed);
+      for (const id of TERRACE_BOX_IDS) {
+        if (spawns[id]) seenZones.add(boxZoneIndex(spawns[id]));
+      }
+      for (const id of TERRACE_WEED_IDS) {
+        seenSockets.add(weedSocketIndex(spawns[id]));
       }
     }
-    expect(onEdge / total).toBeGreaterThanOrEqual(0.95);
+    expect(seenZones.size).toBe(4);
+    expect(seenSockets.size).toBe(13);
+  });
+
+  it('provides a monotonic perspective depthScale(y) from ~0.76 at y=0.50 to ~1.10 at y=0.92', () => {
+    expect(depthScale(0.5)).toBeCloseTo(0.76, 4);
+    expect(depthScale(0.92)).toBeCloseTo(1.1, 4);
+    expect(depthScale(0.3)).toBeCloseTo(0.76, 4);
+    expect(depthScale(1.0)).toBeCloseTo(1.1, 4);
+    let prev = depthScale(0.5);
+    for (let y = 0.54; y <= 0.92; y += 0.04) {
+      const cur = depthScale(y);
+      expect(cur).toBeGreaterThan(prev);
+      prev = cur;
+    }
   });
 
   it('keeps the hand-placed default layout valid around the composed stations', () => {
     expect(findSpawnProblems(DEFAULT_TERRACE_SPAWNS)).toEqual([]);
   });
 
-  it('flags crowded or out-of-bounds layouts', () => {
+  it('flags crowded, off-socket, or out-of-zone layouts', () => {
     const spawns = generateTerraceSpawns(5);
     const crowded = { ...spawns, 'weeds-1': { ...spawns['weeds-2'] } };
     const offFloor = { ...spawns, 'crate-2': { ...spawns['crate-2'], x: 0.97, y: 0.4 } };
+    const offSocket = { ...spawns, 'weeds-3': { ...spawns['weeds-3'], x: 0.51, y: 0.72 } };
     expect(findSpawnProblems(crowded)).toContain('weeds-1 crowds weeds-2');
     expect(findSpawnProblems(offFloor)).toContain('crate-2 overlaps scenery or leaves the floor');
+    expect(findSpawnProblems(offSocket)).toContain('weeds-3 overlaps scenery or leaves the floor');
     const noCrate = { ...spawns };
     delete noCrate['crate-1'];
     expect(findSpawnProblems(noCrate)).toContain('crate-1 is missing');
@@ -153,13 +176,14 @@ describe('repairTerraceSpawns', () => {
     expect(repairTerraceSpawns(spawns, seededRng(1))).toBe(spawns);
   });
 
-  it('moves only the props that now overlap a station, keeping their art', () => {
+  it('moves only the props that are off-socket or invalid, keeping their art', () => {
     const spawns = generateTerraceSpawns(11);
-    /* e.g. a layout saved before the grill moved onto the back-right parapet */
-    const stale = { ...spawns, 'weeds-2': { ...spawns['weeds-2'], x: 0.62, y: 0.58 } };
+    /* Off-socket weed coordinate from an older save gets snapped into an unused Stage 1 socket */
+    const stale = { ...spawns, 'weeds-2': { ...spawns['weeds-2'], x: 0.5, y: 0.7 } };
     const fixed = repairTerraceSpawns(stale, seededRng(2));
     expect(findSpawnProblems(fixed)).toEqual([]);
     expect(fixed['weeds-2']).not.toEqual(stale['weeds-2']);
+    expect(weedSocketIndex(fixed['weeds-2'])).toBeGreaterThanOrEqual(0);
     expect(fixed['weeds-2']).toMatchObject({ variant: spawns['weeds-2'].variant, scale: spawns['weeds-2'].scale });
     for (const id of [...TERRACE_BOX_IDS, ...TERRACE_WEED_IDS].filter((id) => id !== 'weeds-2' && spawns[id])) {
       expect(fixed[id]).toEqual(spawns[id]);
@@ -177,7 +201,7 @@ describe('regrowTerraceSpawns', () => {
   const cartonsOn = (spawns: Record<string, unknown>) => TERRACE_CARDBOARD_IDS.filter((id) => spawns[id]);
   const ALL_WEEDS = [...TERRACE_WEED_IDS];
 
-  it('rain regrows 2–3 cleared weeds at new valid spots and never any box', () => {
+  it('rain regrows 2–3 cleared weeds exclusively on unused exact sockets and never any box', () => {
     const counts = new Set<number>();
     for (const seed of SEEDS) {
       const before = rooftop(seed, ['weeds-1', 'weeds-2', 'weeds-4', 'weeds-6'], [...TERRACE_CARDBOARD_IDS]);
@@ -191,6 +215,7 @@ describe('regrowTerraceSpawns', () => {
       expect(state.fireLit).toBe(true);
       for (const id of regrownWeeds) {
         expect(state.spawns![id]).not.toEqual(before.spawns[id]);
+        expect(weedSocketIndex(state.spawns![id])).toBeGreaterThanOrEqual(0);
         expect(isBoxVariant(state.spawns![id].variant)).toBe(false);
       }
       for (const id of Object.keys(before.spawns).filter((id) => !regrownWeeds.includes(id))) {
@@ -203,10 +228,8 @@ describe('regrowTerraceSpawns', () => {
     expect(regrowTerraceSpawns(rooftop(4, ['weeds-5']), 'rain', seededRng(9)).regrownWeeds).toEqual(['weeds-5']);
   });
 
-  it('wind blows in 1–2 cardboard-only cartons (never crates) and regrows no weeds', () => {
+  it('wind blows in 1–2 cardboard-only cartons strictly inside the 4 box zones and regrows no weeds', () => {
     const counts = new Set<number>();
-    let onEdge = 0;
-    let placed = 0;
     for (const seed of SEEDS) {
       const before = rooftop(seed, [...ALL_WEEDS], [...TERRACE_CARDBOARD_IDS], ['crate-1']);
       const { state, regrownWeeds, refreshedBoxes } = regrowTerraceSpawns(before, 'wind', seededRng(seed));
@@ -218,8 +241,7 @@ describe('regrowTerraceSpawns', () => {
       for (const id of refreshedBoxes) {
         expect(TERRACE_CARDBOARD_IDS as readonly string[]).toContain(id);
         expect(WIND_CARDBOARD_VARIANTS).toContain(state.spawns![id].variant);
-        placed++;
-        if (perimeterDistance(state.spawns![id].x, state.spawns![id].y) <= TERRACE_SPAWN_RULES.perimeterBand) onEdge++;
+        expect(boxZoneIndex(state.spawns![id]), `seed ${seed} ${id}`).toBeGreaterThanOrEqual(0);
       }
       /* Wooden crates (even an opened one) never move or change */
       for (const id of TERRACE_CRATE_IDS) expect(state.spawns![id]).toEqual(before.spawns[id]);
@@ -227,7 +249,6 @@ describe('regrowTerraceSpawns', () => {
       expect(findSpawnProblems(state.spawns!), `seed ${seed}`).toEqual([]);
     }
     expect([...counts].sort()).toEqual([1, 2]);
-    expect(onEdge / placed).toBeGreaterThanOrEqual(0.85);
   });
 
   it('wind never pushes past 3 cartons on the roof', () => {

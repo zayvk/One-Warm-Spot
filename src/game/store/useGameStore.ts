@@ -47,11 +47,13 @@ import {
 import { morningWaterBonus, rollWeather } from '../engine/weather.ts';
 import {
   clearTerraceState,
+  extinguishOpenFireInWeather,
   floorSpotResetRule,
   readStoredTerraceState,
   regrowStoredTerrace,
   applyFloorNightReset,
   saveTerraceState,
+  weatherFireExtinguishNotice,
   type TerraceState,
 } from '../engine/terraceState.ts';
 import type { RegrowOutcome } from '../engine/terraceSpawns.ts';
@@ -522,8 +524,9 @@ export const useGameStore = create<GameState>()((set, get) => {
       if (s.chosenSite === 'terrace') {
         const storedTerrace = regrowth?.state ?? readStoredTerraceState();
         if (storedTerrace) {
-          /* Re-locked doors also forget their room interiors */
-          const { state: nextState, resetIds } = applyFloorNightReset(storedTerrace, weather);
+          /* Re-locked doors also forget their room interiors; open-air fires go out in rain or strong gusts */
+          const { state: floorState, resetIds } = applyFloorNightReset(storedTerrace, weather);
+          const { state: nextState, extinguished: fireExtinguished } = extinguishOpenFireInWeather(floorState, weather);
           if (nextState !== storedTerrace) {
             saveTerraceState(nextState);
             if (regrowth) regrowth.state = nextState;
@@ -531,6 +534,8 @@ export const useGameStore = create<GameState>()((set, get) => {
           const hadRainReset = resetIds.some((id) => floorSpotResetRule(id) === 'rain');
           const hadWindReset = resetIds.some((id) => floorSpotResetRule(id) === 'wind');
           const notes: string[] = [];
+          const fireNote = fireExtinguished ? weatherFireExtinguishNotice(weather) : null;
+          if (fireNote) notes.push(fireNote);
           if (hadRainReset) notes.push('Rain shorted out downstairs wiring.');
           if (hadWindReset) notes.push('Strong wind slammed downstairs doors shut.');
           floorResetNote = notes.join(' ');

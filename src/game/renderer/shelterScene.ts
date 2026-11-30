@@ -62,16 +62,16 @@ import {
   countRemainingCardboard,
   countRemainingWeeds,
   nextStationTier,
+  nextTerraceStageCost,
   nextUnlockedStationTier,
   planterHarvest,
   sleepComfort,
   stationRequirementHint,
   stationTierConfig,
-  TERRACE_STAGE_2_COST,
   type StationTiers,
 } from '../engine/stations.ts';
 import type { SleepComfort } from '../engine/dayCycle.ts';
-import type { RegrowOutcome } from '../engine/terraceSpawns.ts';
+import { repairTerraceSpawns, type RegrowOutcome } from '../engine/terraceSpawns.ts';
 import { placeStationInSlot, type SlotAssignments } from '../engine/buildSlots.ts';
 /* StageRect: the on-screen cover-fitted backdrop rect; all scene coords are normalized to it */
 import { fitStage, stageLeavesGaps, uiTextScaleFor, type StagePoint, type StageRect } from '../engine/stageFit.ts';
@@ -1043,15 +1043,26 @@ export class ShelterScene {
   }
 
   /**
-   * Spend materials & advance the rooftop terrace restoration stage (e.g. Stage 1 → Stage 2),
-   * swapping the backdrop smoothly beneath built structures and unlocking stage slots/stations.
+   * Spend materials & advance the rooftop terrace restoration stage (e.g. Stage 1 → 2 or 2 → 3),
+   * swapping the backdrop smoothly beneath built structures and unlocking stage stations.
    */
   restoreTerraceStage(nextStage: TerraceStage = 2): boolean {
     if (this.disposed || this.state.siteId !== 'terrace') return false;
     if (this.terrace.terraceStage >= nextStage) return false;
-    if (nextStage === 2 && !(this.onSpend?.(TERRACE_STAGE_2_COST) ?? false)) return false;
+    const cost = nextTerraceStageCost((nextStage - 1) as TerraceStage);
+    if (cost && !(this.onSpend?.(cost) ?? false)) return false;
 
     this.terrace.terraceStage = nextStage;
+    if (this.terrace.spawns) {
+      const repaired = repairTerraceSpawns(this.terrace.spawns, Math.random, nextStage);
+      if (repaired !== this.terrace.spawns) {
+        this.terrace.spawns = repaired;
+        for (const hs of this.hotspots) {
+          const updated = repaired[hs.config.id];
+          if (updated) hs.config = { ...hs.config, position: { x: updated.x, y: updated.y } };
+        }
+      }
+    }
     saveTerraceState(this.terrace);
     this.loadBackground('terrace', nextStage);
     for (const hs of this.hotspots) {
@@ -2918,7 +2929,10 @@ export class ShelterScene {
     hs.spriteSrc = '';
     if (hs.propSprite) hs.propSprite.visible = false;
     if (hs.propShadow) hs.propShadow.visible = false;
-    const unlocked = this.stageForBackdrop() >= 3;
+    const stage = this.stageForBackdrop();
+    const unlocked = (this.sceneConfig?.stations ?? []).some(
+      (s) => Boolean(s.assignableId) && stage >= (s.minStage ?? 1),
+    );
     hs.root.visible = unlocked;
     hs.root.eventMode = unlocked ? 'static' : 'none';
     if (hs.blueprint) hs.blueprint.visible = unlocked;
@@ -3886,7 +3900,8 @@ export class ShelterScene {
     sh.height = shH;
     sh.position.set(0, -Math.max(1, shH * 0.14));
     sh.visible = true;
-    sh.alpha = node.propSprite.alpha * 0.28;
+    const shadowStrength = node.config.station === 'planter' && stationTier <= 1 ? 0.18 : 0.28;
+    sh.alpha = node.propSprite.alpha * shadowStrength;
   }
 
   private drawFirepitShelterHood(g: Graphics, pW: number, pH: number): void {
@@ -4020,11 +4035,21 @@ export class ShelterScene {
 
   private computePropTint(node: HotspotNode, overcast: number): number {
     let [r, g, b] = this.computeAmbientRgb(overcast);
-    /* Gently warm Fire Pit T1's pale cool ash rim so it blends smoothly onto tan rooftop concrete */
-    if (node.config.station === 'firepit' && this.tierOf('firepit') <= 1 && !node.hovered) {
-      r *= 0.91;
-      g *= 0.84;
-      b *= 0.75;
+    /* Gently warm Fire Pit T1's pale ash rim and blend Stage 3 parapet planters/grill into sunlit terrace palettes */
+    if (!node.hovered) {
+      if (node.config.station === 'firepit' && this.tierOf('firepit') <= 1) {
+        r *= 0.91;
+        g *= 0.84;
+        b *= 0.75;
+      } else if (node.config.station === 'planter') {
+        r *= 0.96;
+        g *= 0.93;
+        b *= 0.84;
+      } else if (node.config.station === 'grill') {
+        r *= 0.98;
+        g *= 0.95;
+        b *= 0.89;
+      }
     }
     if (node.config.type === 'searchable' && node.interacted && !node.config.clearsWhenSearched && !node.config.propSpriteAfter) {
       r *= ((SEARCHED_TINT >> 16) & 0xff) / 255;

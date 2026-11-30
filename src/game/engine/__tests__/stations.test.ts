@@ -14,10 +14,14 @@ import {
   recipeBlocker,
   shelterRestPose,
   sleepComfort,
+  STAGE_3_REQUIRED_FLOOR_SPOTS,
   stationTierConfig,
   strengthDriftFactor,
   TERRACE_STAGE_2_COST,
+  TERRACE_STAGE_3_COST,
   terraceStage2Checklist,
+  terraceStage3Checklist,
+  terraceStageChecklist,
   type StationTiers,
 } from '../stations.ts';
 import {
@@ -225,13 +229,44 @@ describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
     expect(barrelStandY).toBeGreaterThanOrEqual(terraceScene.walkableArea.yMin);
     expect(barrelStandY).toBeLessThanOrEqual(terraceScene.walkableArea.yMax);
 
-    expect(slotStations.map((s) => s.id).sort()).toEqual(['grill', 'planter', 'sewing']);
+    /* Herb Plantation & Cooking Grill unlock as dedicated Stage 3 spots; Sewing Kit defers to Stage 4 */
+    const planter = TERRACE_STATIONS.find((s) => s.id === 'planter')!;
+    const grill = TERRACE_STATIONS.find((s) => s.id === 'grill')!;
+    expect(planter.hotspotId).toBe('herb-planter');
+    expect(planter.assignableId).toBeUndefined();
+    expect(isStationUnlockedForStage(planter, 2)).toBe(false);
+    expect(isStationUnlockedForStage(planter, 3)).toBe(true);
+    expect(planter.tiers.map((t) => t.propScale)).toEqual([0.092, 0.128, 0.152]);
+    const planterSpot = terraceScene.hotspots.find((h) => h.id === 'herb-planter')!;
+    expect(planterSpot.position).toEqual({ x: 0.293, y: 0.57 });
+    const planterStandX = planterSpot.position.x + (planterSpot.standOffset?.dx ?? 0);
+    const planterStandY = planterSpot.position.y + (planterSpot.standOffset?.dy ?? 0);
+    expect(planterStandX).toBeGreaterThanOrEqual(terraceScene.walkableArea.xMin);
+    expect(planterStandX).toBeLessThanOrEqual(terraceScene.walkableArea.xMax);
+    expect(planterStandY).toBeGreaterThanOrEqual(terraceScene.walkableArea.yMin);
+    expect(planterStandY).toBeLessThanOrEqual(terraceScene.walkableArea.yMax);
+
+    expect(grill.hotspotId).toBe('cooking-grill');
+    expect(grill.assignableId).toBeUndefined();
+    expect(isStationUnlockedForStage(grill, 2)).toBe(false);
+    expect(isStationUnlockedForStage(grill, 3)).toBe(true);
+    expect(grill.tiers.map((t) => t.propScale)).toEqual([0.072, 0.126, 0.146, 0.172]);
+    const grillSpot = terraceScene.hotspots.find((h) => h.id === 'cooking-grill')!;
+    expect(grillSpot.position).toEqual({ x: 0.734, y: 0.549 });
+    const grillStandX = grillSpot.position.x + (grillSpot.standOffset?.dx ?? 0);
+    const grillStandY = grillSpot.position.y + (grillSpot.standOffset?.dy ?? 0);
+    expect(grillStandX).toBeGreaterThanOrEqual(terraceScene.walkableArea.xMin);
+    expect(grillStandX).toBeLessThan(0.79);
+    expect(grillStandY).toBeGreaterThanOrEqual(terraceScene.walkableArea.yMin);
+    expect(grillStandY).toBeLessThanOrEqual(terraceScene.walkableArea.yMax);
+
+    expect(slotStations.map((s) => s.id)).toEqual(['sewing']);
     for (const s of slotStations) {
-      expect(isStationUnlockedForStage(s, 1)).toBe(false);
       expect(isStationUnlockedForStage(s, 2)).toBe(false);
-      expect(isStationUnlockedForStage(s, 3)).toBe(true);
-      expect(isTierUnlockedForStage(s, s.tiers[0], 2)).toBe(false);
-      expect(isTierUnlockedForStage(s, s.tiers[0], 3)).toBe(true);
+      expect(isStationUnlockedForStage(s, 3)).toBe(false);
+      expect(isStationUnlockedForStage(s, 4)).toBe(true);
+      expect(isTierUnlockedForStage(s, s.tiers[0], 3)).toBe(false);
+      expect(isTierUnlockedForStage(s, s.tiers[0], 4)).toBe(true);
     }
   });
 
@@ -287,6 +322,69 @@ describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
     expect(terraceStage2Checklist(readyInput, readyCost).every((i) => i.done)).toBe(true);
     expect(canUpgradeTerraceStage(readyInput, empty)).toBe(false);
     expect(canUpgradeTerraceStage({ ...readyInput, terraceStage: 2 }, readyCost)).toBe(false);
+  });
+
+  it('requires Stage 2 station caps, Floor 1–2 non-Axe completion, Day 5+, clean courtyard, and cost for Stage 2 -> Stage 3', () => {
+    expect(STAGE_3_REQUIRED_FLOOR_SPOTS).toEqual([
+      'f1-apt-1a',
+      'f1-apt-1b',
+      'f1-side-door',
+      'f2-cupboard',
+      'f2-room-2a',
+      'f2-door-2b',
+    ]);
+    const cleanSpawns = {
+      'crate-1': { x: 0.6, y: 0.8, variant: 'woodcrate-1' as const, scale: 1, flipX: false },
+      'crate-2': { x: 0.72, y: 0.82, variant: 'woodcrate-2' as const, scale: 1, flipX: false },
+      'weeds-1': { x: 0.35, y: 0.84, variant: 'weeds-1' as const, scale: 1, flipX: false },
+    };
+    const stage3Cost = { ...empty, ...TERRACE_STAGE_3_COST };
+    const readyStage2 = {
+      terraceStage: 2 as const,
+      shelterTier: 4,
+      firepitTier: 4,
+      barrelTier: 2,
+      day: 5,
+      completedEverSpots: [...STAGE_3_REQUIRED_FLOOR_SPOTS],
+      spawns: cleanSpawns,
+      clearedWeeds: ['weeds-1'],
+      searchedBoxes: [],
+    };
+
+    expect(canUpgradeTerraceStage(readyStage2, stage3Cost)).toBe(true);
+    expect(terraceStageChecklist(readyStage2, stage3Cost).every((i) => i.done)).toBe(true);
+
+    /* Each individual requirement independently blocks Stage 3 */
+    expect(canUpgradeTerraceStage({ ...readyStage2, shelterTier: 3 }, stage3Cost)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage2, firepitTier: 3 }, stage3Cost)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage2, barrelTier: 1 }, stage3Cost)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage2, day: 4 }, stage3Cost)).toBe(false);
+    expect(
+      canUpgradeTerraceStage(
+        { ...readyStage2, completedEverSpots: STAGE_3_REQUIRED_FLOOR_SPOTS.slice(0, 5) },
+        stage3Cost,
+      ),
+    ).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage2, clearedWeeds: [] }, stage3Cost)).toBe(false);
+    expect(
+      canUpgradeTerraceStage(
+        {
+          ...readyStage2,
+          spawns: {
+            ...cleanSpawns,
+            'cardboard-1': { x: 0.44, y: 0.84, variant: 'cardboard-1' as const, scale: 1, flipX: false },
+          },
+        },
+        stage3Cost,
+      ),
+    ).toBe(false);
+    expect(canUpgradeTerraceStage(readyStage2, empty)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage2, terraceStage: 3 }, stage3Cost)).toBe(false);
+
+    /* Checklist surfaces 🧵 Cloth icon cleanly for Stage 3 restoration cost */
+    const matItem = terraceStage3Checklist(readyStage2, empty).find((i) => i.id === 'materials');
+    expect(matItem?.label).toContain('🧵');
+    expect(matItem?.detail).toContain('🧵');
   });
 
   it('separates daytime reading rest (`read`) from night sleep (`sleep`) and registers reading sprites', () => {

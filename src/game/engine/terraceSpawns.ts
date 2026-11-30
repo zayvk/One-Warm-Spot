@@ -9,6 +9,7 @@ import {
   TERRACE_CRATE_IDS,
   TERRACE_SPAWN_RULES,
   TERRACE_STAGE2_SPAWN_RULES,
+  TERRACE_STAGE3_SPAWN_RULES,
   TERRACE_WEED_IDS,
   TERRACE_WEED_SOCKETS,
   TERRACE_WEED_VARIANTS,
@@ -81,9 +82,9 @@ function isClearOfStructures(x: number, y: number, r: number): boolean {
   return keepClear.every((z) => stageDist({ x, y }, z) >= z.r + r);
 }
 
-/** Whether a point of radius `r` clears the open Stage 2+ floor, walls, Barrel, Shelter, Hearth & Stairwell */
-function isClearStage2Floor(x: number, y: number, r: number): boolean {
-  const { bounds, noSpawn, keepClear: kc } = TERRACE_STAGE2_SPAWN_RULES;
+/** Whether a point of radius `r` clears the open Stage 2+ floor, walls, fixed stations & Stairwell */
+function isClearOpenFloor(x: number, y: number, r: number, stage: TerraceStage = 2): boolean {
+  const { bounds, noSpawn, keepClear: kc } = stage >= 3 ? TERRACE_STAGE3_SPAWN_RULES : TERRACE_STAGE2_SPAWN_RULES;
   if (x < bounds.xMin || x > bounds.xMax || y < bounds.yMin || y > bounds.yMax) return false;
   const rx = r / aspect;
   for (const z of noSpawn) {
@@ -109,7 +110,7 @@ export function perimeterDistance(x: number, y: number): number {
 function isSpawnClear(spawn: TerracePropSpawn, stage: TerraceStage = 1): boolean {
   const r = spawnRadius(spawn);
   if (stage >= 2) {
-    return isClearStage2Floor(spawn.x, spawn.y, r);
+    return isClearOpenFloor(spawn.x, spawn.y, r, stage);
   }
   if (isBoxVariant(spawn.variant)) {
     return boxZoneIndex(spawn) >= 0 && isClearOfStructures(spawn.x, spawn.y, r);
@@ -122,7 +123,8 @@ function crowds(a: TerracePropSpawn, b: TerracePropSpawn, stage: TerraceStage = 
     if (!isBoxVariant(a.variant) && !isBoxVariant(b.variant) && matchesSocket(a, b)) return true;
     return stageDist(a, b) < spawnRadius(a) + spawnRadius(b) + gap;
   }
-  const minSep = Math.max(TERRACE_STAGE2_SPAWN_RULES.minDist, spawnRadius(a) + spawnRadius(b) + 0.025);
+  const { minDist } = stage >= 3 ? TERRACE_STAGE3_SPAWN_RULES : TERRACE_STAGE2_SPAWN_RULES;
+  const minSep = Math.max(minDist, spawnRadius(a) + spawnRadius(b) + 0.025);
   return stageDist(a, b) < minSep;
 }
 
@@ -221,7 +223,7 @@ function placeBoxInZone({ variant, others, rng, scale, flipX }: PlaceOptions): T
 function placeOpenCourtyardProp({ variant, others, rng, stage = 2, scale, flipX, avoidPoint }: PlaceOptions): TerracePropSpawn | null {
   const s = scale ?? 0.92 + rng() * 0.16;
   const flip = flipX ?? rng() < 0.5;
-  const { bounds } = TERRACE_STAGE2_SPAWN_RULES;
+  const { bounds } = stage >= 3 ? TERRACE_STAGE3_SPAWN_RULES : TERRACE_STAGE2_SPAWN_RULES;
 
   for (let attempt = 0; attempt < MAX_BOX_SAMPLES; attempt++) {
     const x = bounds.xMin + rng() * (bounds.xMax - bounds.xMin);

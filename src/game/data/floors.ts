@@ -360,6 +360,15 @@ export function findEnterableDoor(floor: DownstairsFloorId, doorId: string): Flo
   return BUILDING_FLOORS[floor].hotspots.find((h) => h.id === doorId && h.enterable);
 }
 
+/** All non-Axe scavenge spot ids across the specified downstairs floors */
+export function nonAxeScavengeSpotIds(floors: readonly DownstairsFloorId[]): string[] {
+  return floors.flatMap((floor) =>
+    BUILDING_FLOORS[floor].hotspots
+      .filter((h) => h.kind === 'scavenge' && h.requiresTool !== 'axe')
+      .map((h) => h.id),
+  );
+}
+
 const DEFAULT_ROOFTOP_STAGE = TERRACE_STAGE_BACKDROPS[1];
 
 /** Required rooftop terrace restoration stage to reach each floor in the lift */

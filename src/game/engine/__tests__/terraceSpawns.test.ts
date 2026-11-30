@@ -20,6 +20,7 @@ import {
   TERRACE_CRATE_IDS,
   TERRACE_SPAWN_RULES,
   TERRACE_STAGE2_SPAWN_RULES,
+  TERRACE_STAGE3_SPAWN_RULES,
   TERRACE_STATIONS,
   TERRACE_WEED_IDS,
   TERRACE_WEED_SOCKETS,
@@ -390,6 +391,48 @@ describe('Stage 2 open-courtyard spawns', () => {
       };
       const out = regrowTerraceSpawns(before, weather, seededRng(77));
       expect(findSpawnProblems(out.state.spawns!, 2), weather).toEqual([]);
+    }
+  });
+});
+
+describe('Stage 3 open-courtyard spawns', () => {
+  const aspectDist = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.hypot((a.x - b.x) * TERRACE_STAGE3_SPAWN_RULES.aspect, a.y - b.y);
+
+  it('keeps Stage 3 generated & regrown weeds/boxes clear of Herb Plantation and Cooking Grill', () => {
+    for (const seed of SEEDS.slice(0, 80)) {
+      const spawns = generateTerraceSpawns(seed, 3);
+      expect(findSpawnProblems(spawns, 3), `seed ${seed}`).toEqual([]);
+      for (const [id, spawn] of Object.entries(spawns)) {
+        for (const c of TERRACE_STAGE3_SPAWN_RULES.keepClear) {
+          expect(aspectDist(spawn, c), `seed ${seed} ${id}`).toBeGreaterThanOrEqual(c.r);
+        }
+      }
+    }
+
+    const overlapsPlanter = {
+      ...generateTerraceSpawns(12, 2),
+      'crate-1': { x: 0.293, y: 0.57, variant: 'woodcrate-1' as const, scale: 1, flipX: false },
+      'crate-2': { x: 0.734, y: 0.549, variant: 'woodcrate-2' as const, scale: 1, flipX: false },
+    };
+    const repaired = repairTerraceSpawns(overlapsPlanter, seededRng(5), 3);
+    expect(findSpawnProblems(repaired, 3)).toEqual([]);
+    expect(repaired['crate-1']).not.toEqual(overlapsPlanter['crate-1']);
+    expect(repaired['crate-2']).not.toEqual(overlapsPlanter['crate-2']);
+
+    for (const weather of ['rain', 'wind', 'clear'] as const) {
+      const before = {
+        spawns: (() => {
+          const s = generateTerraceSpawns(19, 3);
+          delete s['cardboard-1'];
+          return s;
+        })(),
+        clearedWeeds: ['weeds-2', 'weeds-4'],
+        searchedBoxes: ['crate-1'],
+        terraceStage: 3 as const,
+      };
+      const out = regrowTerraceSpawns(before, weather, seededRng(41));
+      expect(findSpawnProblems(out.state.spawns!, 3), weather).toEqual([]);
     }
   });
 });

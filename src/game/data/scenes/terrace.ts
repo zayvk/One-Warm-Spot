@@ -344,6 +344,10 @@ const FIREPIT_POS = { x: 0.497, y: 0.765 };
 const FIREPIT_STAND = { dx: -0.056, dy: 0.014 };
 const BARREL_POS = { x: 0.918, y: 0.848 };
 const BARREL_STAND = { dx: -0.058, dy: 0.012 };
+const PLANTER_POS = { x: 0.293, y: 0.57 };
+const PLANTER_STAND = { dx: 0.036, dy: 0.038 };
+const GRILL_POS = { x: 0.734, y: 0.549 };
+const GRILL_STAND = { dx: -0.024, dy: 0.048 };
 /** Curated natural corners / walls where the player can place or move the Shelter */
 export type ShelterSlotId = 'shelter-back-left' | 'shelter-back-center' | 'shelter-front-left';
 
@@ -544,36 +548,39 @@ export const TERRACE_STATIONS: StationConfig[] = [
       { tier: 3, name: 'Guttered Rain Rig', sprite: SCENE_PROPS.barrelT3, propScale: 0.164, cost: { timber: 3, scrap: 2, stone: 2 }, collider: { rx: 0.036, ry: 0.022 }, standOffset: BARREL_STAND, effect: 'water', minStage: 3 },
     ],
   },
-  /* Later-stage slot stations (unlocked from Stage 3+) */
+  /* Stage 3 dedicated spots: Herb Plantation along the back-left parapet & Cooking Grill beside the stairwell */
   {
     id: 'planter',
-    assignableId: 'planter',
+    hotspotId: 'herb-planter',
     minStage: 3,
     icon: '🌱',
     baseTier: 0,
+    buildStandOffset: PLANTER_STAND,
     tiers: [
-      { tier: 1, name: 'Seedling Crate', sprite: SCENE_PROPS.planterT1, propScale: 0.1, cost: { timber: 1, seeds: 1 }, collider: { rx: 0.034, ry: 0.02 }, effect: 'leaves' },
-      { tier: 2, name: 'Herb Planter', sprite: SCENE_PROPS.planter, propScale: 0.14, cost: { timber: 2, seeds: 2 }, collider: { rx: 0.036, ry: 0.022 }, effect: 'leaves' },
-      { tier: 3, name: 'Trellis Garden', sprite: SCENE_PROPS.planterT3, propScale: 0.165, cost: { timber: 3, scrap: 2, seeds: 2 }, collider: { rx: 0.04, ry: 0.024 }, effect: 'leaves' },
+      { tier: 1, name: 'Seedling Crate', sprite: SCENE_PROPS.planterT1, propScale: 0.092, cost: { timber: 1, seeds: 1 }, collider: { rx: 0.03, ry: 0.018 }, standOffset: PLANTER_STAND, effect: 'leaves', minStage: 3 },
+      { tier: 2, name: 'Herb Planter', sprite: SCENE_PROPS.planter, propScale: 0.128, cost: { timber: 2, seeds: 2 }, collider: { rx: 0.034, ry: 0.02 }, standOffset: PLANTER_STAND, effect: 'leaves', minStage: 3 },
+      { tier: 3, name: 'Trellis Garden', sprite: SCENE_PROPS.planterT3, propScale: 0.152, cost: { timber: 3, scrap: 2, seeds: 2 }, collider: { rx: 0.038, ry: 0.022 }, standOffset: PLANTER_STAND, effect: 'leaves', minStage: 3 },
     ],
   },
   {
     id: 'grill',
-    assignableId: 'grill',
+    hotspotId: 'cooking-grill',
     minStage: 3,
     icon: '🍳',
     baseTier: 0,
+    buildStandOffset: GRILL_STAND,
     tiers: [
-      { tier: 1, name: 'Grill Rack', sprite: SCENE_PROPS.grillT1, propScale: 0.05, cost: { scrap: 1, stone: 1 }, collider: { rx: 0.03, ry: 0.016 }, effect: 'stones' },
-      { tier: 2, name: 'Camp Grill', sprite: SCENE_PROPS.grillT2, propScale: 0.11, cost: { scrap: 2, stone: 2 }, collider: { rx: 0.036, ry: 0.02 }, effect: 'stones' },
-      { tier: 3, name: 'Grill Counter', sprite: SCENE_PROPS.grillT3, propScale: 0.13, cost: { timber: 2, stone: 2, scrap: 1 }, collider: { rx: 0.042, ry: 0.024 }, effect: 'logs' },
-      { tier: 4, name: 'Hearth Kitchen', sprite: SCENE_PROPS.grillT4, propScale: 0.16, cost: { timber: 4, scrap: 2, stone: 2 }, collider: { rx: 0.05, ry: 0.026 }, effect: 'warm' },
+      { tier: 1, name: 'Grill Rack', sprite: SCENE_PROPS.grillT1, propScale: 0.072, cost: { scrap: 1, stone: 1 }, collider: { rx: 0.03, ry: 0.016 }, standOffset: GRILL_STAND, effect: 'stones', minStage: 3 },
+      { tier: 2, name: 'Camp Grill', sprite: SCENE_PROPS.grillT2, propScale: 0.126, cost: { scrap: 2, stone: 2 }, collider: { rx: 0.036, ry: 0.02 }, standOffset: GRILL_STAND, effect: 'stones', minStage: 3 },
+      { tier: 3, name: 'Grill Counter', sprite: SCENE_PROPS.grillT3, propScale: 0.146, cost: { timber: 2, stone: 2, scrap: 1 }, collider: { rx: 0.042, ry: 0.024 }, standOffset: GRILL_STAND, effect: 'logs', minStage: 3 },
+      { tier: 4, name: 'Hearth Kitchen', sprite: SCENE_PROPS.grillT4, propScale: 0.172, cost: { timber: 4, scrap: 2, stone: 2 }, collider: { rx: 0.046, ry: 0.025 }, standOffset: GRILL_STAND, effect: 'warm', minStage: 3 },
     ],
   },
+  /* Later-stage slot station (deferred to Stage 4+) */
   {
     id: 'sewing',
     assignableId: 'sewing',
-    minStage: 3,
+    minStage: 4,
     icon: '🧵',
     baseTier: 0,
     tiers: [
@@ -632,6 +639,24 @@ export const terraceScene: ShelterSceneConfig = {
       propSprite: '',
       label: 'Build Bucket Catch',
       standOffset: BARREL_STAND,
+    },
+    {
+      id: 'herb-planter',
+      type: 'planter',
+      station: 'planter',
+      position: PLANTER_POS,
+      propSprite: '',
+      label: 'Build Seedling Crate',
+      standOffset: PLANTER_STAND,
+    },
+    {
+      id: 'cooking-grill',
+      type: 'grill',
+      station: 'grill',
+      position: GRILL_POS,
+      propSprite: '',
+      label: 'Build Grill Rack',
+      standOffset: GRILL_STAND,
     },
     /* ── 3 curated Shelter placement corners (shown while unbuilt or moving the shelter) ── */
     ...TERRACE_SHELTER_SPOTS.map(
@@ -730,4 +755,16 @@ export const TERRACE_STAGE2_SPAWN_RULES = {
   ] as SpawnCircle[],
   /** Anti-clumping minimum center separation in stage-height units across open Stage 2 courtyard */
   minDist: 0.095,
+} as const;
+
+/** Stage 3+ open-courtyard spawn bounds & keep-clear zones (adds Herb Plantation & Cooking Grill) */
+export const TERRACE_STAGE3_SPAWN_RULES = {
+  ...TERRACE_STAGE2_SPAWN_RULES,
+  keepClear: [
+    ...TERRACE_STAGE2_SPAWN_RULES.keepClear,
+    { x: PLANTER_POS.x, y: PLANTER_POS.y, r: 0.072 },
+    standSpot(PLANTER_POS, PLANTER_STAND, 0.034),
+    { x: GRILL_POS.x, y: GRILL_POS.y, r: 0.074 },
+    standSpot(GRILL_POS, GRILL_STAND, 0.034),
+  ] as SpawnCircle[],
 } as const;

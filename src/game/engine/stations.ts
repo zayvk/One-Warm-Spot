@@ -5,6 +5,7 @@ import type { TerraceStage, TravelerPose } from '../data/media.ts';
 import type { StationConfig, StationId, StationTierConfig } from '../data/scenes/types.ts';
 import type { MendingPerk, Recipe } from '../data/recipes.ts';
 import { RESOURCE_MAP } from '../data/resources.ts';
+import { nonAxeScavengeSpotIds } from '../data/floors.ts';
 import {
   DEFAULT_TERRACE_SPAWNS,
   TERRACE_CARDBOARD_IDS,
@@ -187,7 +188,7 @@ export function perkBlocker(perk: MendingPerk, ctx: MendContext): string | null 
   return canAfford(perk.cost, ctx.resources) ? null : shortfall(perk.cost, ctx.resources);
 }
 
-/* ── Terrace restoration stage milestones (Stage 1 -> Stage 2) ── */
+/* ── Terrace restoration stage milestones (Stage 1 -> Stage 2 -> Stage 3) ── */
 
 export const TERRACE_STAGE_2_COST: Readonly<Partial<Record<ResourceId, number>>> = {
   timber: 4,
@@ -195,17 +196,42 @@ export const TERRACE_STAGE_2_COST: Readonly<Partial<Record<ResourceId, number>>>
   cloth: 2,
 };
 
+export const TERRACE_STAGE_3_COST: Readonly<Partial<Record<ResourceId, number>>> = {
+  timber: 4,
+  scrap: 2,
+  cloth: 2,
+  seeds: 2,
+};
+
+export const STAGE_3_REQUIRED_FLOOR_SPOTS: readonly string[] = nonAxeScavengeSpotIds([1, 2]);
+
+export function nextTerraceStageCost(terraceStage: TerraceStage): Readonly<Partial<Record<ResourceId, number>>> | null {
+  if (terraceStage === 1) return TERRACE_STAGE_2_COST;
+  if (terraceStage === 2) return TERRACE_STAGE_3_COST;
+  return null;
+}
+
+export function formatTerraceCostIcons(cost: Readonly<Partial<Record<ResourceId, number>>>): string {
+  return (Object.entries(cost) as [ResourceId, number][])
+    .filter(([, n]) => n > 0)
+    .map(([id, n]) => `${n} ${RESOURCE_MAP[id]?.emoji ?? id}`)
+    .join(' · ');
+}
+
 export interface TerraceStageProgressInput {
   terraceStage: TerraceStage;
   shelterTier: number;
   firepitTier: number;
+  barrelTier?: number;
+  day?: number;
+  completedEverSpots?: readonly string[];
   spawns: TerraceSpawns | null;
   clearedWeeds: readonly string[];
   searchedBoxes: readonly string[];
 }
 
 export interface StageUpgradeCheckItem {
-  id: 'shelter' | 'firepit' | 'weeds' | 'cardboard' | 'materials';
+  id: 'shelter' | 'firepit' | 'weeds' | 'cardboard' | 'stations' | 'floors' | 'days' | 'clean' | 'materials';
   label: string;
   done: boolean;
   detail?: string;
@@ -221,6 +247,18 @@ export function countRemainingWeeds(spawns: TerraceSpawns | null, clearedWeeds: 
 export function countRemainingCardboard(spawns: TerraceSpawns | null): number {
   const effective = spawns ?? DEFAULT_TERRACE_SPAWNS;
   return TERRACE_CARDBOARD_IDS.filter((id) => Boolean(effective[id])).length;
+}
+
+function stockWithDefaults(resources: Partial<Record<ResourceId, number>>): Record<ResourceId, number> {
+  return {
+    timber: resources.timber ?? 0,
+    scrap: resources.scrap ?? 0,
+    cloth: resources.cloth ?? 0,
+    stone: resources.stone ?? 0,
+    seeds: resources.seeds ?? 0,
+    water: resources.water ?? 0,
+    food: resources.food ?? 0,
+  };
 }
 
 /** Step-by-step checklist for restoring Stage 1 rubble -> Stage 2 clean courtyard */
@@ -255,19 +293,11 @@ export function terraceStage2Checklist(
     },
   ];
   if (resources) {
-    const stock = {
-      timber: resources.timber ?? 0,
-      scrap: resources.scrap ?? 0,
-      cloth: resources.cloth ?? 0,
-      stone: resources.stone ?? 0,
-      seeds: resources.seeds ?? 0,
-      water: resources.water ?? 0,
-      food: resources.food ?? 0,
-    };
+    const stock = stockWithDefaults(resources);
     const missing = shortfall(TERRACE_STAGE_2_COST, stock);
     items.push({
       id: 'materials',
-      label: 'Gather restoration materials (4 timber, 2 stone, 2 cloth)',
+      label: `Gather restoration materials (${formatTerraceCostIcons(TERRACE_STAGE_2_COST)})`,
       done: canAfford(TERRACE_STAGE_2_COST, stock),
       detail: missing ?? undefined,
     });
@@ -275,11 +305,82 @@ export function terraceStage2Checklist(
   return items;
 }
 
-/** Pure check: whether the terrace is ready to advance from Stage 1 to Stage 2 */
+/** Step-by-step checklist for restoring Stage 2 courtyard -> Stage 3 garden & cooking terrace */
+export function terraceStage3Checklist(
+  state: TerraceStageProgressInput,
+  resources?: Partial<Record<ResourceId, number>> | null,
+): StageUpgradeCheckItem[] {
+  const missingStations: string[] = [];
+  if (state.shelterTier < 4) missingStations.push('Hut');
+  if (state.firepitTier < 4) missingStations.push('Hearth');
+  if ((state.barrelTier ?? 0) < 2) missingStations.push('Barrel');
+
+  const completedSet = new Set(state.completedEverSpots ?? []);
+  const completedFloors = STAGE_3_REQUIRED_FLOOR_SPOTS.filter((id) => completedSet.has(id)).length;
+  const totalFloors = STAGE_3_REQUIRED_FLOOR_SPOTS.length;
+
+  const day = state.day ?? 1;
+  const remainingWeeds = countRemainingWeeds(state.spawns, state.clearedWeeds);
+  const remainingCardboard = countRemainingCardboard(state.spawns);
+  const cleanupLeft = [
+    remainingWeeds > 0 ? `${remainingWeeds} ${remainingWeeds === 1 ? 'weed' : 'weeds'}` : null,
+    remainingCardboard > 0 ? `${remainingCardboard} ${remainingCardboard === 1 ? 'box' : 'boxes'}` : null,
+  ].filter(Boolean);
+
+  const items: StageUpgradeCheckItem[] = [
+    {
+      id: 'stations',
+      label: 'Max Stage 2 Shelter, Fire Pit & Water Barrel',
+      done: missingStations.length === 0,
+      detail: missingStations.length > 0 ? `Need ${missingStations.join(', ')}` : undefined,
+    },
+    {
+      id: 'floors',
+      label: 'Complete all non-Axe spots on Floors 1 & 2',
+      done: completedFloors === totalFloors,
+      detail: completedFloors < totalFloors ? `${completedFloors}/${totalFloors}` : undefined,
+    },
+    {
+      id: 'days',
+      label: 'Survive to Day 5',
+      done: day >= 5,
+      detail: day < 5 ? `Day ${day}/5` : undefined,
+    },
+    {
+      id: 'clean',
+      label: 'Clean all weeds & cardboard boxes',
+      done: remainingWeeds === 0 && remainingCardboard === 0,
+      detail: cleanupLeft.length > 0 ? `${cleanupLeft.join(', ')} left` : undefined,
+    },
+  ];
+  if (resources) {
+    const stock = stockWithDefaults(resources);
+    const missing = shortfall(TERRACE_STAGE_3_COST, stock);
+    items.push({
+      id: 'materials',
+      label: `Gather restoration materials (${formatTerraceCostIcons(TERRACE_STAGE_3_COST)})`,
+      done: canAfford(TERRACE_STAGE_3_COST, stock),
+      detail: missing ?? undefined,
+    });
+  }
+  return items;
+}
+
+/** Active checklist for the current restorable terrace stage (Stage 1 or Stage 2) */
+export function terraceStageChecklist(
+  state: TerraceStageProgressInput,
+  resources?: Partial<Record<ResourceId, number>> | null,
+): StageUpgradeCheckItem[] {
+  if (state.terraceStage === 1) return terraceStage2Checklist(state, resources);
+  if (state.terraceStage === 2) return terraceStage3Checklist(state, resources);
+  return [];
+}
+
+/** Pure check: whether the terrace is ready to advance to the next unlocked stage (1 → 2 or 2 → 3) */
 export function canUpgradeTerraceStage(
   state: TerraceStageProgressInput,
   resources?: Partial<Record<ResourceId, number>> | null,
 ): boolean {
-  if (state.terraceStage !== 1) return false;
-  return terraceStage2Checklist(state, resources).every((item) => item.done);
+  if (state.terraceStage !== 1 && state.terraceStage !== 2) return false;
+  return terraceStageChecklist(state, resources).every((item) => item.done);
 }

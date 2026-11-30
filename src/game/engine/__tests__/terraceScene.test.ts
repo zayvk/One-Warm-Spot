@@ -12,8 +12,10 @@ vi.hoisted(() => {
 });
 
 import {
+  applyFloorNightReset,
   extinguishOpenFireInWeather,
   freshTerraceState,
+  isSpotCompletedEver,
   isSpotFailedToday,
   loadTerraceState,
   parseTerraceState,
@@ -22,6 +24,7 @@ import {
   validateTerraceState,
   weatherFireExtinguishNotice,
   withSpotFailedToday,
+  withSpotRepaired,
 } from '../terraceState.ts';
 import { spendResources } from '../progression.ts';
 import { findSpawnProblems, generateTerraceSpawns, regrowTerraceSpawns, seededRng } from '../terraceSpawns.ts';
@@ -78,6 +81,7 @@ describe('parseTerraceState', () => {
       slotAssignments: { 'slot-1': null, 'slot-2': null, 'slot-3': null, 'slot-4': null },
       spawns: null,
       repairedSpots: [],
+      completedEverSpots: [],
       failedTodaySpots: [],
       searchedRoomProps: [],
       failedRoomPropsToday: [],
@@ -526,6 +530,53 @@ describe('downstairs floor spot resets & failedTodaySpots', () => {
       expect(useGameStore.getState().weather).toBe('rain');
       useGameStore.getState().setWeather('clear');
       expect(useGameStore.getState().weather).toBe('clear');
+    });
+
+    it('records completedEverSpots permanently across Wind/Rain overnight resets, migrations & backups', () => {
+      let state = freshTerraceState(10);
+      state = withSpotRepaired(state, 'f1-apt-1a');
+      state = withSpotRepaired(state, 'f2-cupboard');
+      state = withSpotRepaired(state, 'f3-fusebox');
+      expect(isSpotCompletedEver(state, 'f2-cupboard')).toBe(true);
+      expect(state.completedEverSpots).toEqual(['f1-apt-1a', 'f2-cupboard', 'f3-fusebox']);
+
+      /* Rain & Wind overnight resets wipe daily/weather spots in repairedSpots but preserve completedEverSpots */
+      const afterRain = applyFloorNightReset(state, 'rain').state;
+      expect(afterRain.repairedSpots).toEqual(['f1-apt-1a']);
+      expect(afterRain.completedEverSpots).toEqual(['f1-apt-1a', 'f2-cupboard', 'f3-fusebox']);
+      const afterWind = applyFloorNightReset(afterRain, 'wind').state;
+      expect(afterWind.repairedSpots).toEqual([]);
+      expect(afterWind.completedEverSpots).toEqual(['f1-apt-1a', 'f2-cupboard', 'f3-fusebox']);
+
+      /* sleepAtShelter preserves completedEverSpots end-to-end */
+      useGameStore.getState().chooseSite('terrace');
+      saveTerraceState(state);
+      const windSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9);
+      useGameStore.getState().sleepAtShelter();
+      windSpy.mockRestore();
+      expect(loadTerraceState().repairedSpots).toEqual(['f3-fusebox']);
+      expect(loadTerraceState().completedEverSpots).toEqual(['f1-apt-1a', 'f2-cupboard', 'f3-fusebox']);
+
+      /* Legacy migration seeds completedEverSpots from current repairedSpots */
+      const migrated = parseTerraceState(JSON.stringify({ repairedSpots: ['f1-apt-1b', 'f2-room-2a'] }));
+      expect(migrated.completedEverSpots).toEqual(['f1-apt-1b', 'f2-room-2a']);
+
+      /* Strict backup round-trip & corruption rejection */
+      const save = {
+        version: SAVE_VERSION,
+        day: 5,
+        chosenSite: 'terrace' as const,
+        selectedMode: 'cozy' as const,
+        travelerGender: 'female' as const,
+        resources: { timber: 5, scrap: 2, cloth: 3, stone: 1, seeds: 1, water: 4, food: 1 },
+        unlockedUpgrades: [],
+        kitCollected: true,
+        stats: { maxDaysSurvived: 4, totalUpgradesBuilt: 0, totalExpansionsBuilt: 0 },
+        timestamp: 1,
+      };
+      const roundTrip = parseBackupText(JSON.stringify(buildBackup(save, afterWind)));
+      expect(roundTrip.ok && roundTrip.terrace?.completedEverSpots).toEqual(['f1-apt-1a', 'f2-cupboard', 'f3-fusebox']);
+      expect(validateTerraceState({ ...afterWind, completedEverSpots: ['f1-apt-1a', 99] })).toBeNull();
     });
   });
 });

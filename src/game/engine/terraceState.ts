@@ -76,6 +76,8 @@ export interface TerraceState {
   spawns: TerraceSpawns | null;
   /** Downstairs scavenging spots completed/repaired right now (e.g. `f3-fusebox`) */
   repairedSpots: string[];
+  /** All-time downstairs scavenging spots completed at least once (kept across Wind/Rain/daily resets) */
+  completedEverSpots: string[];
   /** Downstairs scavenging spots lost today and locked until tomorrow */
   failedTodaySpots: string[];
   /** Room props already searched in this run (keyed as `${doorId}:${propId}`) */
@@ -136,6 +138,7 @@ export function emptyTerraceState(spawns: TerraceSpawns | null = null): TerraceS
     shelterFlipX: false,
     spawns,
     repairedSpots: [],
+    completedEverSpots: [],
     failedTodaySpots: [],
     searchedRoomProps: [],
     failedRoomPropsToday: [],
@@ -255,6 +258,7 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
     if (obj.builtProps !== undefined && !isStringList(obj.builtProps)) return null;
     if (obj.craftedPerks !== undefined && !isStringList(obj.craftedPerks)) return null;
     if (obj.repairedSpots !== undefined && !isStringList(obj.repairedSpots)) return null;
+    if (obj.completedEverSpots !== undefined && !isStringList(obj.completedEverSpots)) return null;
     if (obj.failedTodaySpots !== undefined && !isStringList(obj.failedTodaySpots)) return null;
     if (obj.searchedRoomProps !== undefined && !isStringList(obj.searchedRoomProps)) return null;
     if (obj.failedRoomPropsToday !== undefined && !isStringList(obj.failedRoomPropsToday)) return null;
@@ -298,8 +302,9 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
   state.planterReady = state.planterTier >= 1 && (typeof obj.planterReady === 'boolean' ? obj.planterReady : true);
   state.barrelReady = state.barrelTier >= 1 && (typeof obj.barrelReady === 'boolean' ? obj.barrelReady : true);
   state.craftedPerks = [...new Set(stringList(obj.craftedPerks).filter((id) => PERK_IDS.has(id)))];
-  /* Saves from before the downstairs puzzles have none */
+  /* Saves from before the downstairs puzzles have none; migrate completedEverSpots from current repairedSpots */
   state.repairedSpots = [...new Set(stringList(obj.repairedSpots))];
+  state.completedEverSpots = [...new Set([...stringList(obj.completedEverSpots), ...state.repairedSpots])];
   state.failedTodaySpots = [...new Set(stringList(obj.failedTodaySpots))];
   const openDoorSet = new Set(state.repairedSpots);
   state.searchedRoomProps = [...new Set(stringList(obj.searchedRoomProps))].filter((k) => {
@@ -420,9 +425,20 @@ export function isSpotRepaired(state: Pick<TerraceState, 'repairedSpots'> | null
   return Boolean(state?.repairedSpots.includes(spotId));
 }
 
-/** Records a downstairs spot as fixed (immutable; the same state back if it already was) */
+export function isSpotCompletedEver(state: Pick<TerraceState, 'completedEverSpots'> | null, spotId: string): boolean {
+  return Boolean(state?.completedEverSpots.includes(spotId));
+}
+
+/** Records a downstairs spot as fixed today and completed at least once all-time */
 export function withSpotRepaired(state: TerraceState, spotId: string): TerraceState {
-  return isSpotRepaired(state, spotId) ? state : { ...state, repairedSpots: [...state.repairedSpots, spotId] };
+  const repaired = isSpotRepaired(state, spotId);
+  const completedEver = isSpotCompletedEver(state, spotId);
+  if (repaired && completedEver) return state;
+  return {
+    ...state,
+    repairedSpots: repaired ? state.repairedSpots : [...state.repairedSpots, spotId],
+    completedEverSpots: completedEver ? state.completedEverSpots : [...state.completedEverSpots, spotId],
+  };
 }
 
 /** Marks a downstairs spot fixed in the stored rooftop state and persists it */

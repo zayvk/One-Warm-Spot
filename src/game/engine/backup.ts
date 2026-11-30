@@ -8,7 +8,7 @@ const MAX_IMPORT_BYTES = 512 * 1024;
 
 /**
  * A backup is the regular `SaveState` (which already carries `stats`) plus the
- * Terrace's in-scene state — including `repairedSpots`, `failedTodaySpots`,
+ * Terrace's in-scene state — including `repairedSpots`, `completedEverSpots`, `failedTodaySpots`,
  * `searchedRoomProps`, `failedRoomPropsToday`, and `roomLayouts` for downstairs
  * scavenging. Older backups are plain `SaveState` files, or rooftops without those fields.
  */

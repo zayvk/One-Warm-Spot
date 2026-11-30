@@ -60,10 +60,11 @@ describe('parseTerraceState', () => {
     /* `boxes-2` was the broken crates in the hand-placed layout: now wooden crate-1, still opened */
     const legacy = JSON.stringify({ fireLit: true, searchedBoxes: ['boxes-2'], clearedWeeds: ['weeds-1'] });
     expect(parseTerraceState(legacy)).toEqual({
+      terraceStage: 1,
       fireLit: true,
       searchedBoxes: ['crate-1'],
       clearedWeeds: ['weeds-1'],
-      shelterTier: 1,
+      shelterTier: 0,
       firepitTier: 1,
       planterTier: 0,
       barrelTier: 0,
@@ -82,13 +83,14 @@ describe('parseTerraceState', () => {
     });
   });
 
-  it('migrates legacy one-off builds to Tier 2 of their station, ready to use', () => {
+  it('migrates legacy one-off builds to Tier 2 of their station, ready to use (Timber Shelter → T3)', () => {
     const raw = JSON.stringify({
       builtProps: ['timber-shelter', 'herb-planter', 'rain-barrel', 'hot-tub', 7],
       firepitTier: 3,
     });
     expect(parseTerraceState(raw)).toMatchObject({
-      shelterTier: 2,
+      terraceStage: 1,
+      shelterTier: 3,
       planterTier: 2,
       barrelTier: 2,
       firepitTier: 3,
@@ -96,14 +98,16 @@ describe('parseTerraceState', () => {
       planterReady: true,
       barrelReady: true,
     });
-    expect(parseTerraceState(JSON.stringify({ builtProps: ['shed-upgrade'] })).shelterTier).toBe(2);
+    expect(parseTerraceState(JSON.stringify({ builtProps: ['shed-upgrade'] })).shelterTier).toBe(3);
   });
 
   it.each([
     ['firepitTier', 2, 2],
     ['firepitTier', 4, 1],
     ['firepitTier', '3', 1],
-    ['shelterTier', 0, 1],
+    ['shelterTier', 0, 0],
+    ['shelterTier', 4, 4],
+    ['shelterTier', 5, 0],
     ['grillTier', 4, 4],
     ['grillTier', 5, 0],
     ['sewingTier', 5, 5],
@@ -195,14 +199,33 @@ describe('parseTerraceState', () => {
     }
   });
 
-  it('starts a fresh run with a newly generated layout for missing or unreadable data', () => {
+  it('starts a fresh run with Stage 1, unbuilt shelter (T0) and a newly generated layout for missing or unreadable data', () => {
     for (const raw of [null, '{oops']) {
       const state = parseTerraceState(raw);
-      expect(state).toMatchObject({ firepitTier: 1, shelterTier: 1, grillTier: 0, searchedBoxes: [], fireLit: false });
+      expect(state).toMatchObject({ terraceStage: 1, firepitTier: 1, shelterTier: 0, grillTier: 0, searchedBoxes: [], fireLit: false });
       const ids = Object.keys(state.spawns ?? {});
       expect(ids).toEqual(expect.arrayContaining(['crate-1', 'crate-2', 'weeds-1', 'weeds-6']));
       expect(ids.length).toBeGreaterThanOrEqual(9);
       expect(ids.length).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it('persists terraceStage 1..5 in saves & backups while safely defaulting omitted stages to 1', () => {
+    const s2 = { ...freshTerraceState(5), terraceStage: 2 as const, shelterTier: 2 };
+    expect(parseTerraceState(JSON.stringify(s2)).terraceStage).toBe(2);
+    expect(validateTerraceState(JSON.parse(JSON.stringify(s2)))?.terraceStage).toBe(2);
+
+    for (const stage of [1, 2, 3, 4, 5] as const) {
+      expect(validateTerraceState({ ...freshTerraceState(1), terraceStage: stage })?.terraceStage).toBe(stage);
+    }
+
+    const { terraceStage: _omit, ...older } = freshTerraceState(5);
+    expect(parseTerraceState(JSON.stringify(older)).terraceStage).toBe(1);
+    expect(validateTerraceState(older)?.terraceStage).toBe(1);
+
+    for (const bad of [0, 6, '2', null]) {
+      expect(parseTerraceState(JSON.stringify({ terraceStage: bad })).terraceStage).toBe(1);
+      expect(validateTerraceState({ ...freshTerraceState(1), terraceStage: bad })).toBeNull();
     }
   });
 });
@@ -216,18 +239,25 @@ describe('wooden crates vs. cardboard cartons', () => {
     expect(validateTerraceState(JSON.parse(JSON.stringify(state)))).toEqual(state);
   });
 
-  it('a searched carton is simply gone: its spawn is cleared and its floor is free again', () => {
+  it('a searched cardboard box stays visible on the roof until Clean removes its spawn', () => {
     const fresh = freshTerraceState(42);
     const carton = TERRACE_CARDBOARD_IDS.find((id) => fresh.spawns![id])!;
-    /* e.g. a rooftop saved mid-search, still listing the carton as searched */
-    const raw = JSON.stringify({ ...fresh, searchedBoxes: [carton, 'crate-1'] });
-    const state = parseTerraceState(raw);
-    expect(state.spawns![carton]).toBeUndefined();
-    expect(state.searchedBoxes).toEqual(['crate-1']);
-    expect(findSpawnProblems(state.spawns!)).toEqual([]);
+    /* Step 1: Search -> searchedBoxes marks the carton and its sprite remains on the roof */
+    const searchedState = { ...fresh, searchedBoxes: [carton, 'crate-1'] };
+    const reloaded = parseTerraceState(JSON.stringify(searchedState));
+    expect(reloaded.spawns![carton]).toEqual(fresh.spawns![carton]);
+    expect(reloaded.searchedBoxes).toEqual([carton, 'crate-1']);
+    expect(validateTerraceState(JSON.parse(JSON.stringify(searchedState)))).toEqual(searchedState);
 
-    /* With its spawn gone, the next windy morning can land a fresh carton right back in that id */
-    const blown = regrowTerraceSpawns(state, 'wind', seededRng(5));
+    /* Step 2: Clean -> spawn removed, box clears from searchedBoxes and frees space for wind */
+    const cleanedSpawns = { ...reloaded.spawns! };
+    delete cleanedSpawns[carton];
+    const cleaned = parseTerraceState(JSON.stringify({ ...reloaded, spawns: cleanedSpawns }));
+    expect(cleaned.spawns![carton]).toBeUndefined();
+    expect(cleaned.searchedBoxes).toEqual(['crate-1']);
+    expect(findSpawnProblems(cleaned.spawns!)).toEqual([]);
+
+    const blown = regrowTerraceSpawns(cleaned, 'wind', seededRng(5));
     expect(blown.refreshedBoxes).toContain(carton);
     expect(findSpawnProblems(blown.state.spawns!)).toEqual([]);
   });
@@ -280,11 +310,13 @@ describe('Terrace balance', () => {
     for (const [id, n] of Object.entries(cost)) into[id] = (into[id] ?? 0) + (n ?? 0);
   }
 
-  it('rooftop boxes and weeds alone still cover the shelter & fire pit Tier 2', () => {
+  it('rooftop boxes and weeds alone still cover Stage 1 shelter & fire pit upgrades', () => {
     const needed: Partial<Record<string, number>> = {};
-    for (const station of TERRACE_STATIONS.filter((s) => s.id === 'shelter' || s.id === 'firepit')) {
-      addCost(needed, station.tiers.find((t) => t.tier === 2)!.cost);
-    }
+    const shelter = TERRACE_STATIONS.find((s) => s.id === 'shelter')!;
+    const firepit = TERRACE_STATIONS.find((s) => s.id === 'firepit')!;
+    addCost(needed, shelter.tiers.find((t) => t.tier === 1)!.cost);
+    addCost(needed, shelter.tiers.find((t) => t.tier === 2)!.cost);
+    addCost(needed, firepit.tiers.find((t) => t.tier === 2)!.cost);
     for (const [id, n] of Object.entries(needed)) {
       expect(rooftopYield[id] ?? 0, id).toBeGreaterThanOrEqual(n ?? 0);
     }

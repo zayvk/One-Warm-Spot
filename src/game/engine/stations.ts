@@ -1,10 +1,17 @@
 /* ───── Multi-tier stations: pure tier, harvest, sleep, perk & cooking rules ───── */
 
 import type { ResourceId, Weather } from '../types/game.ts';
+import type { TerraceStage } from '../data/media.ts';
 import type { StationConfig, StationId, StationTierConfig } from '../data/scenes/types.ts';
 import type { MendingPerk, Recipe } from '../data/recipes.ts';
 import { RESOURCE_MAP } from '../data/resources.ts';
-import { TERRACE_STATIONS } from '../data/scenes/terrace.ts';
+import {
+  DEFAULT_TERRACE_SPAWNS,
+  TERRACE_CARDBOARD_IDS,
+  TERRACE_STATIONS,
+  TERRACE_WEED_IDS,
+  type TerraceSpawns,
+} from '../data/scenes/terrace.ts';
 import { canAfford, spendResources } from './progression.ts';
 import { RAIN_BARREL_BONUS } from './weather.ts';
 import {
@@ -34,6 +41,31 @@ export function nextStationTier(station: StationConfig, tier: number): StationTi
   return stationTierConfig(station, tier + 1);
 }
 
+/** Whether `station` can be built at all at `terraceStage` (slot stations unlock at Stage 2+) */
+export function isStationUnlockedForStage(station: StationConfig, terraceStage: TerraceStage): boolean {
+  return terraceStage >= (station.minStage ?? 1);
+}
+
+/** Whether `tierCfg` of `station` is permitted at `terraceStage` */
+export function isTierUnlockedForStage(
+  station: StationConfig,
+  tierCfg: StationTierConfig,
+  terraceStage: TerraceStage,
+): boolean {
+  return isStationUnlockedForStage(station, terraceStage) && terraceStage >= (tierCfg.minStage ?? 1);
+}
+
+/** Next tier of `station` after `tier` ONLY if unlocked at `terraceStage` (null at stage cap or max) */
+export function nextUnlockedStationTier(
+  station: StationConfig,
+  tier: number,
+  terraceStage: TerraceStage,
+): StationTierConfig | null {
+  const next = nextStationTier(station, tier);
+  if (!next) return null;
+  return isTierUnlockedForStage(station, next, terraceStage) ? next : null;
+}
+
 export function clampStationTier(station: StationConfig, tier: unknown): number {
   const t = typeof tier === 'number' && Number.isInteger(tier) ? tier : station.baseTier;
   return Math.max(station.baseTier, Math.min(stationMaxTier(station), t));
@@ -55,14 +87,15 @@ export function barrelCollect(tier: number, weather: Weather = 'clear'): Resourc
 
 /* ── Sleep & mending perks ── */
 
-const SLEEP_STAMINA_BY_SHELTER: Record<number, number> = { 1: 75, 2: 90, 3: 100 };
+const SLEEP_STAMINA_BY_SHELTER: Record<number, number> = { 0: 55, 1: 65, 2: 75, 3: 90, 4: 100 };
 
-/** Shelter T1/T2/T3 refills Stamina to 75/90/100 (+10 with Warm Sheets); T3 halves overnight Strength loss */
+/** Shelter T1–T4 refills Stamina to 65/75/90/100 (+10 with Warm Sheets); T4 Insulated Hut halves overnight Strength loss */
 export function sleepComfort(shelterTier: number, perks: readonly string[]): SleepComfort {
-  const base = SLEEP_STAMINA_BY_SHELTER[Math.max(1, Math.min(3, shelterTier))];
+  const tier = Math.max(0, Math.min(4, Math.floor(shelterTier)));
+  const base = SLEEP_STAMINA_BY_SHELTER[tier] ?? 55;
   return {
     staminaTarget: Math.min(MAX_VITALITY, base + (perks.includes('warm-sheets') ? 10 : 0)),
-    strengthLoss: shelterTier >= 3 ? 5 : SLEEP_STRENGTH_DECAY,
+    strengthLoss: tier >= 4 ? 5 : SLEEP_STRENGTH_DECAY,
   };
 }
 
@@ -143,4 +176,101 @@ export function perkBlocker(perk: MendingPerk, ctx: MendContext): string | null 
   if (ctx.perks.includes(perk.id)) return 'Already crafted';
   if (ctx.sewingTier < perk.minTier) return stationRequirementHint('sewing', perk.minTier);
   return canAfford(perk.cost, ctx.resources) ? null : shortfall(perk.cost, ctx.resources);
+}
+
+/* ── Terrace restoration stage milestones (Stage 1 -> Stage 2) ── */
+
+export const TERRACE_STAGE_2_COST: Readonly<Partial<Record<ResourceId, number>>> = {
+  timber: 4,
+  stone: 2,
+  cloth: 2,
+};
+
+export interface TerraceStageProgressInput {
+  terraceStage: TerraceStage;
+  shelterTier: number;
+  firepitTier: number;
+  spawns: TerraceSpawns | null;
+  clearedWeeds: readonly string[];
+  searchedBoxes: readonly string[];
+}
+
+export interface StageUpgradeCheckItem {
+  id: 'shelter' | 'firepit' | 'weeds' | 'cardboard' | 'materials';
+  label: string;
+  done: boolean;
+  detail?: string;
+}
+
+/** Remaining uncleared weeds on the rooftop */
+export function countRemainingWeeds(spawns: TerraceSpawns | null, clearedWeeds: readonly string[]): number {
+  const effective = spawns ?? DEFAULT_TERRACE_SPAWNS;
+  return TERRACE_WEED_IDS.filter((id) => Boolean(effective[id]) && !clearedWeeds.includes(id)).length;
+}
+
+/** Remaining cardboard boxes still sitting on the rooftop (unsearched or searched awaiting Clean) */
+export function countRemainingCardboard(spawns: TerraceSpawns | null): number {
+  const effective = spawns ?? DEFAULT_TERRACE_SPAWNS;
+  return TERRACE_CARDBOARD_IDS.filter((id) => Boolean(effective[id])).length;
+}
+
+/** Step-by-step checklist for restoring Stage 1 rubble -> Stage 2 clean courtyard */
+export function terraceStage2Checklist(
+  state: TerraceStageProgressInput,
+  resources?: Partial<Record<ResourceId, number>> | null,
+): StageUpgradeCheckItem[] {
+  const remainingWeeds = countRemainingWeeds(state.spawns, state.clearedWeeds);
+  const remainingCardboard = countRemainingCardboard(state.spawns);
+  const items: StageUpgradeCheckItem[] = [
+    {
+      id: 'shelter',
+      label: 'Upgrade shelter to Patched Cloth Lean-to',
+      done: state.shelterTier >= 2,
+    },
+    {
+      id: 'firepit',
+      label: 'Upgrade fire pit to Stacked Logs',
+      done: state.firepitTier >= 2,
+    },
+    {
+      id: 'weeds',
+      label: 'Clean all rooftop weeds',
+      done: remainingWeeds === 0,
+      detail: remainingWeeds > 0 ? `${remainingWeeds} left` : undefined,
+    },
+    {
+      id: 'cardboard',
+      label: 'Search & clean all cardboard boxes',
+      done: remainingCardboard === 0,
+      detail: remainingCardboard > 0 ? `${remainingCardboard} left` : undefined,
+    },
+  ];
+  if (resources) {
+    const stock = {
+      timber: resources.timber ?? 0,
+      scrap: resources.scrap ?? 0,
+      cloth: resources.cloth ?? 0,
+      stone: resources.stone ?? 0,
+      seeds: resources.seeds ?? 0,
+      water: resources.water ?? 0,
+      food: resources.food ?? 0,
+    };
+    const missing = shortfall(TERRACE_STAGE_2_COST, stock);
+    items.push({
+      id: 'materials',
+      label: 'Gather restoration materials (4 timber, 2 stone, 2 cloth)',
+      done: canAfford(TERRACE_STAGE_2_COST, stock),
+      detail: missing ?? undefined,
+    });
+  }
+  return items;
+}
+
+/** Pure check: whether the terrace is ready to advance from Stage 1 to Stage 2 */
+export function canUpgradeTerraceStage(
+  state: TerraceStageProgressInput,
+  resources?: Partial<Record<ResourceId, number>> | null,
+): boolean {
+  if (state.terraceStage !== 1) return false;
+  return terraceStage2Checklist(state, resources).every((item) => item.done);
 }

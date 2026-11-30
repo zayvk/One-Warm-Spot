@@ -2,14 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   applyRecipe,
   barrelCollect,
+  canUpgradeTerraceStage,
   gatherStaminaCost,
+  isStationUnlockedForStage,
+  isTierUnlockedForStage,
   nextStationTier,
+  nextUnlockedStationTier,
   perkBlocker,
   phaseStrengthDecay,
   planterHarvest,
   recipeBlocker,
   sleepComfort,
+  stationTierConfig,
   strengthDriftFactor,
+  TERRACE_STAGE_2_COST,
+  terraceStage2Checklist,
   type StationTiers,
 } from '../stations.ts';
 import {
@@ -35,7 +42,7 @@ const recipe = (id: string) => RECIPES.find((r) => r.id === id)!;
 const perk = (id: string) => MENDING_PERKS.find((p) => p.id === id)!;
 
 describe('station tiers', () => {
-  const expectedMax: StationTiers = { shelter: 3, firepit: 3, planter: 3, barrel: 3, grill: 4, sewing: 5 };
+  const expectedMax: StationTiers = { shelter: 4, firepit: 3, planter: 3, barrel: 3, grill: 4, sewing: 5 };
 
   it.each(TERRACE_STATIONS.map((s) => [s.id, s] as const))('%s upgrades one tier at a time until maxed', (id, station) => {
     let tier: number = station.baseTier;
@@ -52,7 +59,12 @@ describe('station tiers', () => {
 
   it('uses the agreed tier costs', () => {
     const costs = Object.fromEntries(TERRACE_STATIONS.map((s) => [s.id, s.tiers.map((t) => t.cost)]));
-    expect(costs.shelter.slice(1)).toEqual([{ timber: 3, cloth: 2 }, { timber: 4, scrap: 2, stone: 2 }]);
+    expect(costs.shelter).toEqual([
+      { cloth: 2, timber: 1 },
+      { timber: 2, cloth: 2 },
+      { timber: 3, cloth: 2 },
+      { timber: 4, scrap: 2, stone: 2 },
+    ]);
     expect(costs.firepit.slice(1)).toEqual([{ timber: 2 }, { timber: 2, scrap: 1, stone: 2 }]);
     expect(costs.planter[0]).toEqual({ timber: 1, seeds: 1 });
     expect(costs.grill[3]).toEqual({ timber: 4, scrap: 2, stone: 2 });
@@ -89,21 +101,23 @@ describe('daily station yields', () => {
 
 describe('shelter sleep comfort', () => {
   it.each([
-    [1, [], 75, 10],
-    [2, [], 90, 10],
-    [3, [], 100, 5],
-    [1, ['warm-sheets'], 85, 10],
-    [2, ['warm-sheets'], 100, 10],
-    [3, ['warm-sheets'], 100, 5],
+    [1, [], 65, 10],
+    [2, [], 75, 10],
+    [3, [], 90, 10],
+    [4, [], 100, 5],
+    [1, ['warm-sheets'], 75, 10],
+    [2, ['warm-sheets'], 85, 10],
+    [3, ['warm-sheets'], 100, 10],
+    [4, ['warm-sheets'], 100, 5],
   ])('Shelter T%i with %j wakes to %i Stamina and loses %i Strength', (tier, perks, stamina, loss) => {
     expect(sleepComfort(tier, perks)).toEqual({ staminaTarget: stamina, strengthLoss: loss });
   });
 
   it('sleeping applies the shelter comfort but never lowers stamina you already have', () => {
     const t1 = sleepComfort(1, []);
-    expect(applySleep(2, 60, t1, 20)).toMatchObject({ day: 3, dayPhase: 'day', stamina: 75, strength: 50 });
+    expect(applySleep(2, 60, t1, 20)).toMatchObject({ day: 3, dayPhase: 'day', stamina: 65, strength: 50 });
     expect(applySleep(2, 60, t1, 82).stamina).toBe(82);
-    expect(applySleep(2, 60, sleepComfort(3, [])).strength).toBe(55);
+    expect(applySleep(2, 60, sleepComfort(4, [])).strength).toBe(55);
   });
 });
 
@@ -168,5 +182,83 @@ describe('grill cooking', () => {
   it('caps vitality at 100 and refuses without ingredients', () => {
     expect(applyRecipe(recipe('hearth-feast'), pantry, 90, 90)).toMatchObject({ stamina: 100, strength: 100 });
     expect(applyRecipe(recipe('veggie-stew'), empty, 50, 50)).toBeNull();
+  });
+});
+
+describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
+  it('caps Stage 1 upgrades at Patched Cloth Lean-to & Stacked Logs and defers slot stations to Stage 2', () => {
+    const shelter = TERRACE_STATIONS.find((s) => s.id === 'shelter')!;
+    const firepit = TERRACE_STATIONS.find((s) => s.id === 'firepit')!;
+    const slotStations = TERRACE_STATIONS.filter((s) => Boolean(s.assignableId));
+
+    expect(nextUnlockedStationTier(shelter, 0, 1)?.name).toBe('Ground Tarp');
+    expect(nextUnlockedStationTier(shelter, 1, 1)?.name).toBe('Patched Cloth Lean-to');
+    expect(nextUnlockedStationTier(shelter, 2, 1)).toBeNull();
+    expect(nextUnlockedStationTier(shelter, 2, 2)?.name).toBe('Timber Shelter');
+
+    expect(nextUnlockedStationTier(firepit, 1, 1)?.name).toBe('Stacked Logs');
+    expect(nextUnlockedStationTier(firepit, 2, 1)).toBeNull();
+    expect(nextUnlockedStationTier(firepit, 2, 2)?.name).toBe('Stone-Ring Hearth');
+
+    for (const s of slotStations) {
+      expect(isStationUnlockedForStage(s, 1)).toBe(false);
+      expect(isStationUnlockedForStage(s, 2)).toBe(true);
+      expect(isTierUnlockedForStage(s, s.tiers[0], 1)).toBe(false);
+      expect(isTierUnlockedForStage(s, s.tiers[0], 2)).toBe(true);
+    }
+  });
+
+  it('provides pixel-aligned sleep swap textures and taller-than-traveler scale for Patched Cloth Lean-to', () => {
+    const shelter = TERRACE_STATIONS.find((s) => s.id === 'shelter')!;
+    const leanto = stationTierConfig(shelter, 2)!;
+    expect(leanto.name).toBe('Patched Cloth Lean-to');
+    expect(leanto.propScale).toBeGreaterThan(0.22);
+    expect(leanto.sleepSprite?.male).toContain('prop-s1-leanto-sleep-male.webp');
+    expect(leanto.sleepSprite?.female).toContain('prop-s1-leanto-sleep-female.webp');
+  });
+
+  it('requires Lean-to, T2 Firepit, all weeds & cardboard boxes cleared, and cost for Stage 1 -> Stage 2', () => {
+    const baseSpawns = {
+      'crate-1': { x: 0.6, y: 0.8, variant: 'woodcrate-1' as const, scale: 1, flipX: false },
+      'crate-2': { x: 0.72, y: 0.82, variant: 'woodcrate-2' as const, scale: 1, flipX: false },
+      'cardboard-1': { x: 0.44, y: 0.84, variant: 'cardboard-1' as const, scale: 1, flipX: false },
+      'weeds-1': { x: 0.35, y: 0.84, variant: 'weeds-1' as const, scale: 1, flipX: false },
+    };
+    const readyCost = { ...pantry, ...TERRACE_STAGE_2_COST };
+
+    /* Missing shelter, firepit, weeds & cardboard */
+    expect(
+      canUpgradeTerraceStage(
+        { terraceStage: 1, shelterTier: 1, firepitTier: 1, spawns: baseSpawns, clearedWeeds: [], searchedBoxes: [] },
+        readyCost,
+      ),
+    ).toBe(false);
+
+    /* Cardboard searched but NOT yet cleaned still blocks Stage 2 */
+    expect(
+      canUpgradeTerraceStage(
+        { terraceStage: 1, shelterTier: 2, firepitTier: 2, spawns: baseSpawns, clearedWeeds: ['weeds-1'], searchedBoxes: ['cardboard-1'] },
+        readyCost,
+      ),
+    ).toBe(false);
+
+    /* Cardboard cleaned & weeds cleared (even with permanent wood crates present!) + materials ready -> true */
+    const cleanedSpawns = {
+      'crate-1': baseSpawns['crate-1'],
+      'crate-2': baseSpawns['crate-2'],
+      'weeds-1': baseSpawns['weeds-1'],
+    };
+    const readyInput = {
+      terraceStage: 1 as const,
+      shelterTier: 2,
+      firepitTier: 2,
+      spawns: cleanedSpawns,
+      clearedWeeds: ['weeds-1'],
+      searchedBoxes: [],
+    };
+    expect(canUpgradeTerraceStage(readyInput, readyCost)).toBe(true);
+    expect(terraceStage2Checklist(readyInput, readyCost).every((i) => i.done)).toBe(true);
+    expect(canUpgradeTerraceStage(readyInput, empty)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyInput, terraceStage: 2 }, readyCost)).toBe(false);
   });
 });

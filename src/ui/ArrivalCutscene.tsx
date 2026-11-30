@@ -14,6 +14,7 @@ import {
 } from '../game/audio/soundEngine.ts';
 import type { SiteId } from '../game/types/game.ts';
 import { preloadShelterScene } from '../game/renderer/preloadScene.ts';
+import { readStoredTerraceState } from '../game/engine/terraceState.ts';
 
 export interface ArrivalCutsceneProps {
   siteId: SiteId;
@@ -49,7 +50,7 @@ export default function ArrivalCutscene({ siteId, onComplete }: ArrivalCutsceneP
   useEffect(() => {
     fadeOutMenuMusic();
     /* Decode the shelter's stage into Pixi's cache so the live scene reveals without a pop-in */
-    preloadShelterScene(siteId);
+    preloadShelterScene(siteId, readStoredTerraceState()?.terraceStage ?? 1);
     if (!isLift) startSiteAmbience(siteId);
     return () => startSiteAmbience(null);
   }, [siteId, isLift]);

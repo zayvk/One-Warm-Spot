@@ -5,12 +5,13 @@ import type { DayPhase, Weather } from '../game/types/game.ts';
 import { RESOURCE_MAP } from '../game/data/resources.ts';
 import { canAfford } from '../game/engine/progression.ts';
 import {
-  barrelCollect,
   nextStationTier,
-  planterHarvest,
+  nextUnlockedStationTier,
   stationTierConfig,
+  barrelCollect,
+  planterHarvest,
 } from '../game/engine/stations.ts';
-import type { SceneStationState } from '../game/renderer/shelterScene.ts';
+import type { ContainerMenuRequest, SceneStationState } from '../game/renderer/shelterScene.ts';
 import { playClick, playHover, playLocked } from '../game/audio/soundEngine.ts';
 import { anchoredMenuStyle, useKeepInView } from './keepInView.ts';
 
@@ -114,7 +115,9 @@ export default function PropActionMenu({
 
   const tier = stationState.tiers[station.id] ?? 0;
   const currentCfg = stationTierConfig(station, tier);
-  const nextCfg = nextStationTier(station, tier);
+  const rawNextCfg = nextStationTier(station, tier);
+  const nextCfg = nextUnlockedStationTier(station, tier, stationState.terraceStage);
+  const stageLockedNext = rawNextCfg && !nextCfg ? rawNextCfg : null;
   const busy = stationState.pending !== null;
 
   const style = menuStyle(anchor);
@@ -324,6 +327,9 @@ export default function PropActionMenu({
       {nextCfg && !nextAffordable && (
         <p className="ows-prop-menu__hint">{upgradeHint}</p>
       )}
+      {stageLockedNext && (
+        <p className="ows-prop-menu__hint">Restore the terrace further to unlock {stageLockedNext.name}</p>
+      )}
     </div>
   );
 }
@@ -392,6 +398,56 @@ export function SlotBuildMenu({ stations, anchor, resources, busy, onPick, onClo
             </button>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+export interface ContainerActionMenuProps {
+  menu: ContainerMenuRequest;
+  anchor: { x: number; y: number };
+  busy: boolean;
+  onConfirm: (hotspotId: string, action: 'search' | 'clean') => boolean;
+  onClose: () => void;
+}
+
+/** Floating Search / Clean card anchored above a rooftop cardboard box or wooden crate */
+export function ContainerActionMenu({ menu, anchor, busy, onConfirm, onClose }: ContainerActionMenuProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  useMenuDismiss(rootRef, onClose);
+  useKeepInView(rootRef, anchor.x, anchor.y);
+
+  return (
+    <div
+      ref={rootRef}
+      className="ows-prop-menu"
+      style={menuStyle(anchor)}
+      role="dialog"
+      aria-label={`${menu.title} — actions`}
+    >
+      <div className="ows-prop-menu__title">
+        <span>{menu.icon}</span>
+        <span>{menu.title}</span>
+      </div>
+      <div className="ows-prop-menu__actions">
+        <button
+          type="button"
+          className="ows-prop-menu__btn ows-prop-menu__btn--primary"
+          disabled={busy}
+          onMouseEnter={busy ? undefined : playHover}
+          onClick={() => {
+            if (onConfirm(menu.hotspotId, menu.action)) {
+              playClick();
+              onClose();
+            } else {
+              playLocked();
+            }
+          }}
+        >
+          <span>
+            {menu.action === 'clean' ? '🧹' : '🔍'} {menu.actionLabel}
+          </span>
+        </button>
       </div>
     </div>
   );

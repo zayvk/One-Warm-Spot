@@ -8,6 +8,7 @@ import {
   floorSpotEnterLabel,
   floorSpotRepairedLabel,
   floorSpotRepairedNotice,
+  isFloorUnlockedForStage,
   type BuildingFloorId,
   type DownstairsFloorId,
   type FloorHotspot,
@@ -467,8 +468,10 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
       {panelOpen && (
         <ElevatorPanelModal
           current={floor}
+          terraceStage={readStoredTerraceState()?.terraceStage ?? 1}
           onSelect={(to) => {
             setPanelOpen(false);
+            if (!isFloorUnlockedForStage(to, readStoredTerraceState()?.terraceStage ?? 1)) return;
             onRide(to);
           }}
           onClose={closePanel}

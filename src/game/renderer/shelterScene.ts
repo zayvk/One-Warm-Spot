@@ -23,11 +23,20 @@ import type {
   StationId,
   StationTierConfig,
 } from '../data/scenes/types.ts';
-import { BG_SHELTERS, travelerSpriteSrc, travelerWalkFrames, SCENE_STAGES, TRAVELER_POSES } from '../data/media.ts';
-import type { TravelerPose } from '../data/media.ts';
+import {
+  BG_SHELTERS,
+  SCENE_STAGES,
+  TERRACE_STAGE_BACKDROPS,
+  TRAVELER_POSES,
+  terraceStageBackdrop,
+  travelerSpriteSrc,
+  travelerWalkFrames,
+  type TerraceStage,
+  type TravelerPose,
+} from '../data/media.ts';
 import { RESOURCE_MAP } from '../data/resources.ts';
 import { getSceneConfig } from '../data/scenes/index.ts';
-import { DEFAULT_TERRACE_SPAWNS, withTerraceSpawns } from '../data/scenes/terrace.ts';
+import { DEFAULT_TERRACE_SPAWNS, EMPTY_CRATE_NOTICE, withTerraceSpawns } from '../data/scenes/terrace.ts';
 import { MENDING_PERKS, RECIPES, type Recipe } from '../data/recipes.ts';
 import {
   loadTerraceState,
@@ -38,11 +47,15 @@ import {
 } from '../engine/terraceState.ts';
 import {
   barrelCollect,
+  countRemainingCardboard,
+  countRemainingWeeds,
   nextStationTier,
+  nextUnlockedStationTier,
   planterHarvest,
   sleepComfort,
   stationRequirementHint,
   stationTierConfig,
+  TERRACE_STAGE_2_COST,
   type StationTiers,
 } from '../engine/stations.ts';
 import type { SleepComfort } from '../engine/dayCycle.ts';
@@ -66,6 +79,7 @@ import {
   playFireLight,
   playFireDouse,
   setCampfireAudio,
+  playLocked,
   playRummage,
   playWeedCut,
   playSleep as playSleepSfx,
@@ -132,8 +146,24 @@ export interface SceneStationState {
   barrelReady: boolean;
   /** Which station stands in each flexible build slot */
   slots: SlotAssignments;
+  /** Current rooftop terrace restoration stage (1–5) */
+  terraceStage: TerraceStage;
+  /** Remaining uncleared rooftop weeds */
+  remainingWeeds: number;
+  /** Remaining rooftop cardboard boxes (unsearched or searched awaiting Clean) */
+  remainingCardboard: number;
 }
 export type StationStateCallback = (state: SceneStationState) => void;
+
+export interface ContainerMenuRequest {
+  hotspotId: string;
+  title: string;
+  icon: string;
+  action: 'search' | 'clean';
+  actionLabel: string;
+  anchor: StagePoint;
+}
+export type ContainerMenuCallback = (menu: ContainerMenuRequest) => void;
 
 /*
  * Menu anchors are normalized stage points (0–1 across the painted backdrop), not pixels, so a
@@ -242,13 +272,16 @@ const NEUTRAL_BACKDROP = 0xf5efe4;
 const STAGE_REVEAL_MS = 220;
 
 /** The painted stage for a shelter, or its selector background as a fallback */
-export function sceneBackdropSrc(siteId: SiteId): string {
+export function sceneBackdropSrc(siteId: SiteId, terraceStage: TerraceStage = 1): string {
+  if (siteId === 'terrace') {
+    return TERRACE_STAGE_BACKDROPS[terraceStage] ?? terraceStageBackdrop(1);
+  }
   return SCENE_STAGES[siteId] ?? BG_SHELTERS[siteId].src;
 }
 
 /** Warm the Pixi asset cache (e.g. during the arrival cutscene) so the scene reveals instantly */
-export function preloadSceneBackdrop(siteId: SiteId): void {
-  void Assets.load<Texture>(sceneBackdropSrc(siteId)).catch(() => {});
+export function preloadSceneBackdrop(siteId: SiteId, terraceStage: TerraceStage = 1): void {
+  void Assets.load<Texture>(sceneBackdropSrc(siteId, terraceStage)).catch(() => {});
 }
 
 
@@ -591,7 +624,7 @@ export class ShelterScene {
   private onStationOpen: StationOpenCallback | null = null;
   private onStationMenu: StationMenuCallback | null = null;
   private onSlotMenu: SlotMenuCallback | null = null;
-  private onCanAfford: ((cost: Partial<Record<ResourceId, number>>) => boolean) | null = null;
+  private onContainerMenu: ContainerMenuCallback | null = null;
   private onNotice: NoticeCallback | null = null;
   private onDoor: DoorCallback | null = null;
   private onReady: (() => void) | null = null;
@@ -633,6 +666,10 @@ export class ShelterScene {
   private interactionLock = false;
   private pendingCallback: (() => void) | null = null;
   private sleepMode = false;
+  /** True while resting (napping) on Ground Tarp or inside Patched Cloth Lean-to during day/dusk */
+  private restingOnShelter = false;
+  /** Set when sleeping inside a shelter tier whose texture swaps to a sleeping variant (hides Traveler sprite) */
+  private sleepingInShelter: { node: HotspotNode; baseSprite: string } | null = null;
   /** While asleep, sort just above the shelter so the traveler lies on its bedding */
   private sleepZ: number | null = null;
   private onRest: RestCallback | null = null;
@@ -749,7 +786,7 @@ export class ShelterScene {
     this.applyLighting();
     /* Stage stays veiled until the backdrop is ready; the reveal then starts the entry walk */
     app.stage.alpha = 0;
-    this.loadBackground(initial.siteId);
+    this.loadBackground(initial.siteId, initial.siteId === 'terrace' ? this.terrace.terraceStage : 1);
 
     this.app.canvas.addEventListener('pointerleave', this.handleCanvasPointerLeave);
     app.ticker.add(this.update, this);
@@ -762,7 +799,7 @@ export class ShelterScene {
     this.state = next;
     if (next.siteId !== prev.siteId) {
       this.sceneConfig = this.resolveSceneConfig(next.siteId);
-      this.loadBackground(next.siteId);
+      this.loadBackground(next.siteId, next.siteId === 'terrace' ? this.terrace.terraceStage : 1);
       this.buildHotspots();
       this.restoreTerraceState();
       this.emitStationState();
@@ -770,6 +807,10 @@ export class ShelterScene {
     if (next.gender !== prev.gender) {
       this.preloadTravelerPoses(next.gender);
       this.loadTraveler(next.gender, this.currentPose);
+      if (this.sleepingInShelter) {
+        const swapSrc = this.shelterSleepSwapSrc(this.sleepingInShelter.node);
+        if (swapSrc) this.setHotspotSprite(this.sleepingInShelter.node, swapSrc);
+      }
     }
     if (next.dayPhase !== prev.dayPhase || next.siteId !== prev.siteId || next.weather !== prev.weather) {
       this.refreshStationLabels();
@@ -836,9 +877,11 @@ export class ShelterScene {
     this.onSlotMenu = cb;
   }
 
-  setCanAffordCallback(cb: (cost: Partial<Record<ResourceId, number>>) => boolean): void {
-    this.onCanAfford = cb;
+  setContainerMenuCallback(cb: ContainerMenuCallback): void {
+    this.onContainerMenu = cb;
   }
+
+  setCanAffordCallback(_cb: (cost: Partial<Record<ResourceId, number>>) => boolean): void {}
 
   setStationStateCallback(cb: StationStateCallback): void {
     this.onStationState = cb;
@@ -881,16 +924,43 @@ export class ShelterScene {
     if (this.backdropReady) cb();
   }
 
+  private stageForBackdrop(): TerraceStage {
+    return this.state.siteId === 'terrace' ? this.terrace.terraceStage : 1;
+  }
+
   /**
-   * Walk over and build a station's next tier. Returns false if the scene is busy
-   * or the station is unknown/maxed; materials are paid on arrival.
+   * Spend materials & advance the rooftop terrace restoration stage (e.g. Stage 1 → Stage 2),
+   * swapping the backdrop smoothly beneath built structures and unlocking stage slots.
+   */
+  restoreTerraceStage(nextStage: TerraceStage = 2): boolean {
+    if (this.disposed || this.state.siteId !== 'terrace') return false;
+    if (this.terrace.terraceStage >= nextStage) return false;
+    if (nextStage === 2 && !(this.onSpend?.(TERRACE_STAGE_2_COST) ?? false)) return false;
+
+    this.terrace.terraceStage = nextStage;
+    saveTerraceState(this.terrace);
+    this.loadBackground('terrace', nextStage);
+    for (const hs of this.hotspots) {
+      if (hs.slot) this.applySlot(hs, false);
+    }
+    this.refreshStationLabels();
+    this.emitStationState();
+    this.layout();
+    this.applyLighting();
+    return true;
+  }
+
+  /**
+   * Walk over and build a station's next tier. Returns false if the scene is busy,
+   * the station is locked for the current terrace stage, or unknown/maxed; materials
+   * are paid on arrival.
    */
   requestBuild(stationId: string): boolean {
     if (this.disposed || this.interactionLock || !this.entryDone) return false;
     const station = this.sceneConfig?.stations?.find((s) => s.id === stationId);
     const hs = station && this.stationHotspot(station);
     if (!station || !hs) return false;
-    const next = nextStationTier(station, this.tierOf(station.id));
+    const next = nextUnlockedStationTier(station, this.tierOf(station.id), this.stageForBackdrop());
     if (!next) return false;
     this.walkAndBuild(station, hs, next, station.buildStandOffset ?? hs.config.standOffset ?? { dx: 0, dy: 0.045 });
     return true;
@@ -898,15 +968,16 @@ export class ShelterScene {
 
   /**
    * Walk to an empty build slot and place a not-yet-built station there (Tier 1).
-   * Returns false if the scene is busy, the slot is taken or the station is already placed.
+   * Returns false if Stage 1 slots are still deferred, the slot is taken, or the station is built.
    */
   requestBuildInSlot(slotId: string, stationId: AssignableStationId): boolean {
     if (this.disposed || this.interactionLock || !this.entryDone) return false;
+    if (this.stageForBackdrop() < 2) return false;
     const hs = this.hotspots.find((h) => h.slot?.id === slotId);
     const station = this.sceneConfig?.stations?.find((s) => s.assignableId === stationId);
     if (!hs?.slot || !station || hs.config.type !== 'slot' || this.tierOf(station.id) !== 0) return false;
     if (!placeStationInSlot(this.terrace.slotAssignments, slotId, stationId)) return false;
-    const next = nextStationTier(station, 0);
+    const next = nextUnlockedStationTier(station, 0, this.stageForBackdrop());
     if (!next) return false;
     this.walkAndBuild(station, hs, next, hs.slot.standOffset, slotId);
     return true;
@@ -919,7 +990,9 @@ export class ShelterScene {
     standOffset: { dx: number; dy: number },
     slotId?: string,
   ): void {
-    if (this.sleepMode || this.currentPose === 'sleep') this.wakeUp();
+    if (this.sleepMode || this.restingOnShelter || this.sleepingInShelter || this.currentPose === 'sleep') {
+      this.wakeUp();
+    }
     for (const h of this.hotspots) if (h.hovered) this.onHotspotHover(h, false);
 
     this.interactionLock = true;
@@ -978,10 +1051,27 @@ export class ShelterScene {
     }
 
     const isRestTurn = hs.config.type === 'sleep' && this.state.dayPhase !== 'night';
-    this.walkToHotspotAndRun(hs, isRestTurn, () => {
-      if (isRestTurn) this.interactRest();
+    const tier = station.id === 'shelter' ? this.tierOf('shelter') : 0;
+    const useRestSpot = isRestTurn && tier >= 3;
+    this.walkToHotspotAndRun(hs, useRestSpot, () => {
+      if (isRestTurn) this.interactRest(hs);
       else this.executeInteraction(hs);
     });
+    return true;
+  }
+
+  /** Walk to a rooftop cardboard box / wooden crate and run Search or Clean */
+  performContainerAction(hotspotId: string, action: 'search' | 'clean'): boolean {
+    if (this.disposed || this.interactionLock || !this.entryDone) return false;
+    const hs = this.hotspots.find((h) => h.config.id === hotspotId);
+    if (!hs || hs.config.type !== 'searchable') return false;
+    if (action === 'search') {
+      if (hs.interacted) return false;
+      this.walkToHotspotAndRun(hs, false, () => this.interactSearch(hs));
+      return true;
+    }
+    if (!hs.interacted || !hs.config.cleanableWhenSearched) return false;
+    this.walkToHotspotAndRun(hs, false, () => this.interactCleanBox(hs));
     return true;
   }
 
@@ -1105,7 +1195,7 @@ export class ShelterScene {
 
   /* ── Background ── */
 
-  private loadBackground(siteId: SiteId | null): void {
+  private loadBackground(siteId: SiteId | null, terraceStage: TerraceStage = 1): void {
     const token = ++this.bgToken;
     this.drawFallback();
     if (!siteId) {
@@ -1113,7 +1203,7 @@ export class ShelterScene {
       return;
     }
 
-    Assets.load<Texture>(sceneBackdropSrc(siteId))
+    Assets.load<Texture>(sceneBackdropSrc(siteId, terraceStage))
       .then((texture) => {
         if (this.disposed || token !== this.bgToken || !texture) return;
         if (this.bgSprite) {
@@ -1167,6 +1257,9 @@ export class ShelterScene {
 
         this.layout();
         this.revealStage();
+        if (siteId === 'terrace' && terraceStage === 1) {
+          void Assets.load<Texture>(terraceStageBackdrop(2)).catch(() => {});
+        }
       })
       .catch(() => {
         /* Keep the neutral backdrop rather than veiling the scene forever */
@@ -1281,9 +1374,10 @@ export class ShelterScene {
   private layoutTraveler(shadowBlend = 1, fromPose: TravelerPose = this.currentPose): void {
     const { x: px, y: py } = this.toPx(this.targetX, this.targetY);
     this.travelerNode.position.set(px, py);
+    this.travelerNode.visible = !this.sleepingInShelter;
     if (this.entryDone) this.travelerNode.alpha = 1;
     this.travelerNode.zIndex =
-      this.sleepMode && this.sleepZ !== null ? this.sleepZ : Math.round(py);
+      (this.sleepMode || this.restingOnShelter) && this.sleepZ !== null ? this.sleepZ : Math.round(py);
 
     const baseStandingHeight = this.stage.height * BASE_STANDING_HEIGHT_RATIO;
     const targetHeight = baseStandingHeight * POSE_HEIGHT_SCALE[this.currentPose];
@@ -1537,6 +1631,7 @@ export class ShelterScene {
 
   private isHotspotInteractive(node: HotspotNode): boolean {
     const t = node.config.type;
+    if (t === 'searchable' && node.interacted && node.config.cleanableWhenSearched) return true;
     return !node.interacted || !!node.config.station || t === 'slot' || t === 'sleep' || t === 'firepit' || t === 'door';
   }
 
@@ -1649,6 +1744,20 @@ export class ShelterScene {
     this.onStationMenu?.(stationId, { x: top.x, y: top.y });
   }
 
+  private emitContainerMenu(hs: HotspotNode, action: 'search' | 'clean'): void {
+    this.onHotspotHover(hs, false);
+    const isCardboard = Boolean(hs.config.cleanableWhenSearched);
+    const top = this.stationTop(hs, 1);
+    this.onContainerMenu?.({
+      hotspotId: hs.config.id,
+      title: isCardboard ? (action === 'clean' ? 'Empty Cardboard Box' : 'Cardboard Box') : 'Broken Wooden Crate',
+      icon: isCardboard ? '📦' : '🪵',
+      action,
+      actionLabel: action === 'clean' ? 'Clean' : 'Search',
+      anchor: { x: top.x, y: top.y },
+    });
+  }
+
   private emitSlotMenu(hs: HotspotNode): void {
     if (!hs.slot) return;
     this.onHotspotHover(hs, false);
@@ -1660,7 +1769,7 @@ export class ShelterScene {
     useRestSpot: boolean,
     onArrive: () => void,
   ): void {
-    if (this.sleepMode && node.config.type !== 'sleep') {
+    if ((this.sleepMode || this.restingOnShelter || this.sleepingInShelter) && node.config.type !== 'sleep') {
       this.wakeUp();
     }
 
@@ -1698,9 +1807,11 @@ export class ShelterScene {
 
   private onHotspotClick(node: HotspotNode): void {
     if (this.interactionLock || !this.entryDone) return;
-    /* An opened wooden crate just reminds you what it's waiting for */
+    /* An opened wooden crate reminds the player it needs an Axe */
     if (this.isEmptiedCrate(node)) {
-      this.showFloatingText(node.config.position, 'Needs an axe — coming soon');
+      playLocked();
+      this.showFloatingText(node.config.position, EMPTY_CRATE_NOTICE);
+      this.onNotice?.(EMPTY_CRATE_NOTICE, '🪓');
       return;
     }
     if (!this.isHotspotInteractive(node)) return;
@@ -1711,22 +1822,30 @@ export class ShelterScene {
       return;
     }
 
+    /* Searchable containers offer `Search` first; searched cardboard offers `Clean` */
+    if (node.config.type === 'searchable') {
+      if (!node.interacted) {
+        this.emitContainerMenu(node, 'search');
+        return;
+      }
+      if (node.config.cleanableWhenSearched) {
+        this.emitContainerMenu(node, 'clean');
+        return;
+      }
+    }
+
     const station = this.stationOf(node);
     if (station) {
       const tier = this.tierOf(station.id);
       if (tier === 0) {
-        const first = nextStationTier(station, 0);
-        if (first && !(this.onCanAfford?.(first.cost) ?? true)) {
-          this.emitStationMenu(station.id, node);
-          return;
-        }
-        this.requestBuild(station.id);
+        this.emitStationMenu(station.id, node);
         return;
       }
 
-      const hasUpgrade = nextStationTier(station, tier) !== null;
+      const hasUpgrade = nextUnlockedStationTier(station, tier, this.stageForBackdrop()) !== null;
+      const hasStageLockedUpgrade = nextStationTier(station, tier) !== null && !hasUpgrade;
       const hasMultipleFireActions = station.id === 'firepit' && this.fireLit;
-      if (hasUpgrade || hasMultipleFireActions) {
+      if (hasUpgrade || hasStageLockedUpgrade || hasMultipleFireActions) {
         this.emitStationMenu(station.id, node);
         return;
       }
@@ -1745,8 +1864,9 @@ export class ShelterScene {
     }
 
     const isRestTurn = node.config.type === 'sleep' && this.state.dayPhase !== 'night';
-    this.walkToHotspotAndRun(node, isRestTurn, () => {
-      if (isRestTurn) this.interactRest();
+    const useRestSpot = isRestTurn && this.tierOf('shelter') >= 3;
+    this.walkToHotspotAndRun(node, useRestSpot, () => {
+      if (isRestTurn) this.interactRest(node);
       else this.executeInteraction(node);
     });
   }
@@ -1941,7 +2061,6 @@ export class ShelterScene {
     this.after(1000, () => {
       const id = node.config.id;
       if (node.config.clearsWhenSearched) {
-        /* A light carton is emptied and carried off by the breeze: gone, its floor free for the next one */
         this.disableHotspotInteraction(node);
         this.fadeOutProp(node);
         const spawns = this.terrace.spawns ?? structuredClone(DEFAULT_TERRACE_SPAWNS);
@@ -1949,12 +2068,13 @@ export class ShelterScene {
         this.terrace.spawns = spawns;
         this.terrace.searchedBoxes = this.terrace.searchedBoxes.filter((b) => b !== id);
       } else {
-        /* A heavy wooden crate stays on the roof, opened and empty */
+        /* Wooden crates stay permanently on the roof; cardboard boxes stay visible awaiting Clean */
         this.markCrateEmptied(node);
         this.showSearchedBox(node);
         if (!this.terrace.searchedBoxes.includes(id)) this.terrace.searchedBoxes.push(id);
       }
       saveTerraceState(this.terrace);
+      this.emitStationState();
 
       const reward = node.config.reward;
       if (reward) {
@@ -1970,11 +2090,35 @@ export class ShelterScene {
     });
   }
 
-  /** An opened wooden crate: still solid scenery, hover shows what it's waiting for */
+  /** Clean a searched cardboard box off the rooftop */
+  private interactCleanBox(node: HotspotNode): void {
+    this.setPose('search');
+    playWeedCut();
+
+    this.after(350, () => {
+      this.spawnLeafParticles(node.config.position);
+    });
+
+    this.after(750, () => {
+      const id = node.config.id;
+      this.disableHotspotInteraction(node);
+      this.fadeOutProp(node);
+      const spawns = this.terrace.spawns ?? structuredClone(DEFAULT_TERRACE_SPAWNS);
+      delete spawns[id];
+      this.terrace.spawns = spawns;
+      this.terrace.searchedBoxes = this.terrace.searchedBoxes.filter((b) => b !== id);
+      saveTerraceState(this.terrace);
+      this.emitStationState();
+      this.setPose('idle');
+      this.interactionLock = false;
+    });
+  }
+
+  /** An opened wooden crate or searched cardboard box: stays visible on the floor */
   private markCrateEmptied(node: HotspotNode): void {
     node.interacted = true;
     node.hovered = false;
-    node.root.cursor = 'default';
+    node.root.cursor = node.config.cleanableWhenSearched ? 'pointer' : 'default';
     if (node.config.searchedLabel) node.labelText = node.config.searchedLabel;
     if (node.propSprite) {
       this.applyHotspotSpriteScale(node);
@@ -1984,7 +2128,12 @@ export class ShelterScene {
   }
 
   private isEmptiedCrate(node: HotspotNode): boolean {
-    return node.config.type === 'searchable' && node.interacted && !node.config.clearsWhenSearched;
+    return (
+      node.config.type === 'searchable' &&
+      node.interacted &&
+      !node.config.clearsWhenSearched &&
+      !node.config.cleanableWhenSearched
+    );
   }
 
   /** Fade a prop's art and shadow away (instant under Reduce Motion) */
@@ -2034,6 +2183,7 @@ export class ShelterScene {
       }
       saveTerraceState(this.terrace);
       this.fadeOutProp(node);
+      this.emitStationState();
 
       if (node.config.reward && this.onReward) {
         this.onReward(node.config.reward, 'weeds');
@@ -2046,10 +2196,40 @@ export class ShelterScene {
     });
   }
 
-  private interactRest(): void {
-    this.travelerFlipped = false;
+  private shelterSleepSwapSrc(node: HotspotNode): string | null {
+    if (node.config.station !== 'shelter') return null;
+    const shelter = this.sceneConfig?.stations?.find((s) => s.id === 'shelter');
+    if (!shelter) return null;
+    const cfg = stationTierConfig(shelter, this.tierOf('shelter'));
+    return cfg?.sleepSprite?.[this.state.gender] ?? null;
+  }
+
+  private enterShelterSleepVisual(node: HotspotNode): void {
+    const swapSrc = this.shelterSleepSwapSrc(node);
+    if (swapSrc) {
+      this.sleepingInShelter = { node, baseSprite: node.config.propSprite };
+      this.travelerNode.visible = false;
+      this.setHotspotSprite(node, swapSrc);
+      return;
+    }
+    this.sleepingInShelter = null;
+    this.travelerNode.visible = true;
+    this.travelerFlipped = true;
     this.layoutTraveler();
-    this.setPose('sit');
+    this.setPose('sleep');
+  }
+
+  private interactRest(node: HotspotNode): void {
+    const tier = this.tierOf('shelter');
+    if (tier > 0 && tier <= 2) {
+      this.restingOnShelter = true;
+      this.sleepZ = node.root.zIndex + 1;
+      this.enterShelterSleepVisual(node);
+    } else {
+      this.travelerFlipped = false;
+      this.layoutTraveler();
+      this.setPose('sit');
+    }
     playRestSfx();
     this.onRest?.();
 
@@ -2060,12 +2240,10 @@ export class ShelterScene {
 
   private interactSleep(node: HotspotNode): void {
     this.sleepMode = true;
+    this.restingOnShelter = false;
     this.sleepZ = node.root.zIndex + 1;
     this.startLightingTween(PHASE_LIGHTING.night);
-    /* Tuck head/pack inside the shed frame, facing out toward the rooftop */
-    this.travelerFlipped = true;
-    this.layoutTraveler();
-    this.setPose('sleep');
+    this.enterShelterSleepVisual(node);
     playSleepSfx();
 
     /* Hold briefly in starry twilight, then roll into Day N+1 morning */
@@ -2076,6 +2254,11 @@ export class ShelterScene {
       this.terrace.planterReady = this.terrace.planterTier >= 1;
       this.terrace.barrelReady = this.terrace.barrelTier >= 1;
       saveTerraceState(this.terrace);
+      if (this.sleepingInShelter) {
+        this.setHotspotSprite(this.sleepingInShelter.node, this.sleepingInShelter.baseSprite);
+        this.sleepingInShelter = null;
+      }
+      this.travelerNode.visible = true;
       this.refreshStationLabels();
       this.emitStationState();
       this.sleepMode = false;
@@ -2093,8 +2276,14 @@ export class ShelterScene {
   }
 
   private wakeUp(): void {
-    if (!this.sleepMode) return;
+    if (!this.sleepMode && !this.restingOnShelter && !this.sleepingInShelter) return;
+    if (this.sleepingInShelter) {
+      this.setHotspotSprite(this.sleepingInShelter.node, this.sleepingInShelter.baseSprite);
+      this.sleepingInShelter = null;
+    }
+    this.travelerNode.visible = true;
     this.sleepMode = false;
+    this.restingOnShelter = false;
     this.sleepZ = null;
     this.startLightingTween(PHASE_LIGHTING[this.state.dayPhase]);
     this.layoutTraveler();
@@ -2152,6 +2341,9 @@ export class ShelterScene {
       planterReady: this.terrace.planterReady,
       barrelReady: this.terrace.barrelReady,
       slots: { ...this.terrace.slotAssignments },
+      terraceStage: this.terrace.terraceStage,
+      remainingWeeds: countRemainingWeeds(this.terrace.spawns, this.terrace.clearedWeeds),
+      remainingCardboard: countRemainingCardboard(this.terrace.spawns),
     });
   }
 
@@ -2191,6 +2383,11 @@ export class ShelterScene {
       this.setHotspotSprite(hs, cfg.sprite, () => {
         if (animate) this.popIn(hs.root);
       });
+      if (cfg.sleepSprite) {
+        for (const sleepSrc of Object.values(cfg.sleepSprite)) {
+          if (sleepSrc) void Assets.load<Texture>(sleepSrc).catch(() => {});
+        }
+      }
       for (const anchor of cfg.glows ?? []) {
         const sprite = new Sprite(this.radial);
         sprite.anchor.set(0.5);
@@ -2223,6 +2420,8 @@ export class ShelterScene {
     const type = station && STATION_HOTSPOT_TYPE[station.id];
 
     if (station && type && this.tierOf(station.id) > 0) {
+      hs.root.visible = true;
+      hs.root.eventMode = 'static';
       hs.config = { ...hs.config, type, station: station.id };
       this.applyStationTier(hs, station, animate);
       return;
@@ -2241,7 +2440,10 @@ export class ShelterScene {
     hs.spriteSrc = '';
     if (hs.propSprite) hs.propSprite.visible = false;
     if (hs.propShadow) hs.propShadow.visible = false;
-    if (hs.blueprint) hs.blueprint.visible = true;
+    const unlocked = this.stageForBackdrop() >= 2;
+    hs.root.visible = unlocked;
+    hs.root.eventMode = unlocked ? 'static' : 'none';
+    if (hs.blueprint) hs.blueprint.visible = unlocked;
     this.setHotspotLabel(hs, BUILD_HERE_LABEL);
     this.layout();
   }
@@ -2358,8 +2560,9 @@ export class ShelterScene {
 
   private isColliderActive(hs: HotspotNode): boolean {
     if (!hs.config.collider) return false;
-    /* Cleared weed patches and carried-off cartons free up their floor space */
+    /* Cleared weed patches and carried-off or cleaned cartons free up their floor space */
     if ((hs.config.type === 'weeds' || hs.config.clearsWhenSearched) && hs.interacted) return false;
+    if (hs.config.cleanableWhenSearched && !(this.terrace.spawns ?? DEFAULT_TERRACE_SPAWNS)[hs.config.id]) return false;
     return true;
   }
 
@@ -2546,7 +2749,7 @@ export class ShelterScene {
     const area = this.sceneConfig?.walkableArea ?? FALLBACK_WALK_AREA;
     if (nx < area.xMin || nx > area.xMax || ny < area.yMin || ny > area.yMax) return;
 
-    if (this.sleepMode || this.currentPose === 'sleep') {
+    if (this.sleepMode || this.restingOnShelter || this.sleepingInShelter || this.currentPose === 'sleep') {
       this.wakeUp();
       this.setPose('idle');
     }

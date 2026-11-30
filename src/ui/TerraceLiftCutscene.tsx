@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CUTSCENE_ASSETS } from '../game/data/media.ts';
+import { readStoredTerraceState } from '../game/engine/terraceState.ts';
 import { SITES } from '../game/data/sites.ts';
 import {
   floorBackdrop,
@@ -67,8 +68,9 @@ export default function TerraceLiftCutscene({ fromFloor, toFloor, reduceMotion, 
   const [showCaption, setShowCaption] = useState(false);
   const [steppedOut, setSteppedOut] = useState(false);
 
-  const fromBackdrop = floorBackdrop(fromFloor);
-  const toBackdrop = floorBackdrop(toFloor);
+  const terraceStage = useMemo(() => readStoredTerraceState()?.terraceStage ?? 1, []);
+  const fromBackdrop = floorBackdrop(fromFloor, terraceStage);
+  const toBackdrop = floorBackdrop(toFloor, terraceStage);
   /* The lift and the floor we push in from are framed by the same fitStage maths as every scene */
   const lift = useBuildingStage(LIFT_SAFE_AREA);
   const pushSafe = useMemo(() => stopSafeArea(fromFloor), [fromFloor]);

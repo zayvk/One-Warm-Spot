@@ -8,17 +8,16 @@ import type {
   StationConfig,
   StationId,
 } from './types.ts';
-import { SCENE_PROPS } from '../media.ts';
-import { assetUrl } from '../../engine/assetUrl.ts';
+import { SCENE_PROPS, TERRACE_STAGE_BACKDROPS } from '../media.ts';
 
 /** Left parapet & slot-1 → stairwell door, tallest shelter roof → front edge of the walk floor */
 export const TERRACE_SAFE_AREA = { xMin: 0.1, xMax: 0.93, yMin: 0.3, yMax: 0.9 } as const;
 
 /* ── Randomizable box & weed variants ── */
 
-/** Heavy wooden crates: there from the start, opened once, and they stay on the roof */
-export type TerraceCrateVariant = 'boxes-intact' | 'box-double';
-/** Light cardboard cartons: searched → gone; the wind blows fresh ones in (`box-single` = legacy parcel art) */
+/** Heavy wooden crates: there from the start, opened once, and stay on the roof (`boxes-intact` / `box-double` = legacy keys) */
+export type TerraceCrateVariant = 'woodcrate-1' | 'woodcrate-2' | 'woodcrate-3' | 'boxes-intact' | 'box-double';
+/** Light cardboard cartons: searched → Clean to remove; wind blows fresh ones in (`box-single` = legacy key) */
 export type TerraceCardboardVariant = 'cardboard-1' | 'cardboard-2' | 'cardboard-3' | 'box-single';
 export type TerraceBoxVariant = TerraceCrateVariant | TerraceCardboardVariant;
 export type TerraceWeedVariant = 'weeds-1' | 'weeds-2' | 'weeds-3';
@@ -28,7 +27,7 @@ export interface TerracePropVariantConfig {
   sprite: string;
   spriteAfter?: string;
   label: string;
-  /** Hover text once searched (wooden crates stay on the roof, empty) */
+  /** Hover text once searched */
   searchedLabel?: string;
   reward: Record<string, number>;
   /** Base sprite height relative to the stage */
@@ -38,61 +37,96 @@ export interface TerracePropVariantConfig {
   spawnRadius: number;
 }
 
-const EMPTY_CRATE_LABEL = 'Empty wooden crate (needs an axe to break down — coming soon)';
+export const EMPTY_CRATE_NOTICE = 'Needs an Axe to break down';
+const EMPTY_CRATE_LABEL = `Empty Wooden Crate — ${EMPTY_CRATE_NOTICE}`;
+const EMPTY_CARDBOARD_LABEL = 'Empty Cardboard Box — Clean';
 
 export const TERRACE_CRATE_VARIANTS: Record<TerraceCrateVariant, TerracePropVariantConfig> = {
-  'boxes-intact': {
-    sprite: SCENE_PROPS['prop-boxes-intact'],
-    spriteAfter: SCENE_PROPS['prop-boxes-cleared'],
-    label: 'Broken Crates — Rummage for materials',
+  'woodcrate-1': {
+    sprite: SCENE_PROPS.s1Woodcrate1,
+    label: 'Broken Wooden Crate — Search',
     searchedLabel: EMPTY_CRATE_LABEL,
     reward: { scrap: 2, timber: 3 },
-    propScale: 0.095,
+    propScale: 0.088,
+    collider: { rx: 0.036, ry: 0.022 },
+    spawnRadius: 0.048,
+  },
+  'woodcrate-2': {
+    sprite: SCENE_PROPS.s1Woodcrate2,
+    label: 'Splintered Wooden Crate — Search',
+    searchedLabel: EMPTY_CRATE_LABEL,
+    reward: { timber: 4, cloth: 1 },
+    propScale: 0.076,
+    collider: { rx: 0.044, ry: 0.024 },
+    spawnRadius: 0.052,
+  },
+  'woodcrate-3': {
+    sprite: SCENE_PROPS.s1Woodcrate3,
+    label: 'Weathered Wooden Crate — Search',
+    searchedLabel: EMPTY_CRATE_LABEL,
+    reward: { timber: 3, scrap: 2, cloth: 1 },
+    propScale: 0.084,
     collider: { rx: 0.04, ry: 0.024 },
     spawnRadius: 0.05,
   },
+  'boxes-intact': {
+    sprite: SCENE_PROPS.s1Woodcrate1,
+    label: 'Broken Wooden Crate — Search',
+    searchedLabel: EMPTY_CRATE_LABEL,
+    reward: { scrap: 2, timber: 3 },
+    propScale: 0.088,
+    collider: { rx: 0.036, ry: 0.022 },
+    spawnRadius: 0.048,
+  },
   'box-double': {
-    sprite: SCENE_PROPS.boxDouble,
-    label: 'Weathered Crates — Rummage for materials',
+    sprite: SCENE_PROPS.s1Woodcrate2,
+    label: 'Splintered Wooden Crate — Search',
     searchedLabel: EMPTY_CRATE_LABEL,
     reward: { timber: 4, cloth: 1 },
-    propScale: 0.1,
-    collider: { rx: 0.046, ry: 0.026 },
-    spawnRadius: 0.055,
+    propScale: 0.076,
+    collider: { rx: 0.044, ry: 0.024 },
+    spawnRadius: 0.052,
   },
 };
 
+/** The 3 wooden crate variants rolled on new runs (excludes legacy alias keys) */
+export const FRESH_CRATE_VARIANTS: readonly TerraceCrateVariant[] = ['woodcrate-1', 'woodcrate-2', 'woodcrate-3'];
+
 export const TERRACE_CARDBOARD_VARIANTS: Record<TerraceCardboardVariant, TerracePropVariantConfig> = {
   'cardboard-1': {
-    sprite: SCENE_PROPS.cardboard1,
-    label: 'Windblown Carton — Rummage for materials',
-    reward: { cloth: 1, scrap: 1 },
-    propScale: 0.085,
-    collider: { rx: 0.028, ry: 0.018 },
-    spawnRadius: 0.04,
+    sprite: SCENE_PROPS.s1Cardboard1,
+    label: 'Cardboard Box — Search',
+    searchedLabel: EMPTY_CARDBOARD_LABEL,
+    reward: { cloth: 1, scrap: 1, timber: 1 },
+    propScale: 0.072,
+    collider: { rx: 0.03, ry: 0.018 },
+    spawnRadius: 0.042,
   },
   'cardboard-2': {
-    sprite: SCENE_PROPS.cardboard2,
-    label: 'Carton Pair — Rummage for materials',
+    sprite: SCENE_PROPS.s1Cardboard2,
+    label: 'Cardboard Pair — Search',
+    searchedLabel: EMPTY_CARDBOARD_LABEL,
     reward: { cloth: 1, scrap: 1, timber: 1 },
-    propScale: 0.088,
-    collider: { rx: 0.032, ry: 0.019 },
-    spawnRadius: 0.044,
+    propScale: 0.072,
+    collider: { rx: 0.03, ry: 0.018 },
+    spawnRadius: 0.042,
   },
   'cardboard-3': {
-    sprite: SCENE_PROPS.cardboard3,
-    label: 'Cloth-Stuffed Carton — Rummage for materials',
+    sprite: SCENE_PROPS.s1Cardboard3,
+    label: 'Taped Carton — Search',
+    searchedLabel: EMPTY_CARDBOARD_LABEL,
     reward: { cloth: 2, scrap: 1 },
-    propScale: 0.085,
-    collider: { rx: 0.028, ry: 0.018 },
-    spawnRadius: 0.04,
+    propScale: 0.071,
+    collider: { rx: 0.03, ry: 0.018 },
+    spawnRadius: 0.042,
   },
   'box-single': {
-    sprite: SCENE_PROPS.boxSingle,
-    label: 'Abandoned Parcel — Rummage for materials',
+    sprite: SCENE_PROPS.s1Cardboard1,
+    label: 'Cardboard Box — Search',
+    searchedLabel: EMPTY_CARDBOARD_LABEL,
     reward: { scrap: 1, timber: 1, cloth: 1 },
-    propScale: 0.092,
-    collider: { rx: 0.03, ry: 0.02 },
+    propScale: 0.072,
+    collider: { rx: 0.03, ry: 0.018 },
     spawnRadius: 0.042,
   },
 };
@@ -107,28 +141,28 @@ export const WIND_CARDBOARD_VARIANTS: readonly TerraceCardboardVariant[] = ['car
 
 export const TERRACE_WEED_VARIANTS: Record<TerraceWeedVariant, TerracePropVariantConfig> = {
   'weeds-1': {
-    sprite: SCENE_PROPS['prop-weeds-1'],
-    label: 'Overgrown Tufts — Clear for materials',
+    sprite: SCENE_PROPS.s1Weed1,
+    label: 'Overgrown Tufts — Clean',
     reward: { seeds: 1, cloth: 1 },
-    propScale: 0.064,
+    propScale: 0.062,
     collider: { rx: 0.03, ry: 0.018 },
     spawnRadius: 0.038,
   },
   'weeds-2': {
-    sprite: SCENE_PROPS['prop-weeds-2'],
-    label: 'Wall Brush — Clear for materials',
+    sprite: SCENE_PROPS.s1Weed2,
+    label: 'Cracked-Concrete Clover — Clean',
     reward: { seeds: 1, cloth: 1 },
-    propScale: 0.072,
-    collider: { rx: 0.032, ry: 0.02 },
-    spawnRadius: 0.042,
+    propScale: 0.046,
+    collider: { rx: 0.032, ry: 0.018 },
+    spawnRadius: 0.04,
   },
   'weeds-3': {
-    sprite: SCENE_PROPS.weeds3,
-    label: 'Concrete Dandelions — Clear for materials',
+    sprite: SCENE_PROPS.s1Weed3,
+    label: 'Rooftop Weeds — Clean',
     reward: { seeds: 1, cloth: 1 },
-    propScale: 0.053,
-    collider: { rx: 0.032, ry: 0.017 },
-    spawnRadius: 0.036,
+    propScale: 0.072,
+    collider: { rx: 0.03, ry: 0.018 },
+    spawnRadius: 0.04,
   },
 };
 
@@ -184,9 +218,9 @@ export function terraceVariantConfig(v: TerracePropVariant): TerracePropVariantC
 
 /** Hand-placed layout (used for saves from before randomized placement), composed around the station zones */
 export const DEFAULT_TERRACE_SPAWNS: TerraceSpawns = {
-  'crate-1': { x: 0.594, y: 0.825, variant: 'boxes-intact', scale: 1.04, flipX: false },
-  'crate-2': { x: 0.731, y: 0.855, variant: 'box-double', scale: 1.06, flipX: false },
-  'cardboard-1': { x: 0.436, y: 0.85, variant: 'box-single', scale: 1.05, flipX: true },
+  'crate-1': { x: 0.594, y: 0.825, variant: 'woodcrate-1', scale: 1.04, flipX: false },
+  'crate-2': { x: 0.731, y: 0.855, variant: 'woodcrate-2', scale: 1.06, flipX: false },
+  'cardboard-1': { x: 0.436, y: 0.85, variant: 'cardboard-1', scale: 1.05, flipX: true },
   'weeds-1': { x: 0.656, y: 0.767, variant: 'weeds-3', scale: 1.04, flipX: true },
   'weeds-2': { x: 0.823, y: 0.835, variant: 'weeds-2', scale: 1, flipX: true },
   'weeds-3': { x: 0.552, y: 0.623, variant: 'weeds-2', scale: 0.96, flipX: true },
@@ -209,7 +243,8 @@ export function terraceSpawnHotspot(id: string, spawn: TerracePropSpawn): Hotspo
     flipX: spawn.flipX,
     label: v.label,
     searchedLabel: v.searchedLabel,
-    clearsWhenSearched: isCardboardVariant(spawn.variant),
+    clearsWhenSearched: false,
+    cleanableWhenSearched: isCardboardVariant(spawn.variant),
     reward: { ...v.reward },
     collider,
     standOffset: {
@@ -290,47 +325,66 @@ export const TERRACE_STATIONS: StationConfig[] = [
     id: 'shelter',
     hotspotId: 'sleep-shed',
     icon: '🛖',
-    baseTier: 1,
+    baseTier: 0,
     buildStandOffset: { dx: 0.085, dy: 0.035 },
     tiers: [
       {
         tier: 1,
-        name: 'Cloth Lean-to',
-        sprite: SCENE_PROPS.clothShed,
-        propScale: 0.19,
-        cost: {},
-        collider: { rx: 0.062, ry: 0.03 },
-        standOffset: { dx: -0.03, dy: -0.012 },
+        name: 'Ground Tarp',
+        sprite: SCENE_PROPS.terraceTarp,
+        propScale: 0.118,
+        cost: { cloth: 2, timber: 1 },
+        collider: { rx: 0.064, ry: 0.032 },
+        standOffset: { dx: -0.02, dy: -0.01 },
         restOffset: { dx: 0.085, dy: 0.035 },
         effect: 'lantern',
+        minStage: 1,
       },
       {
         tier: 2,
-        name: 'Timber Shelter',
-        sprite: SCENE_PROPS.shedUpgraded,
-        propScale: 0.225,
-        cost: { timber: 3, cloth: 2 },
-        collider: { rx: 0.064, ry: 0.032 },
-        standOffset: { dx: 0.004, dy: -0.024 },
-        restOffset: { dx: 0.085, dy: 0.035 },
+        name: 'Patched Cloth Lean-to',
+        sprite: SCENE_PROPS.terraceLeanto,
+        propScale: 0.29,
+        cost: { timber: 2, cloth: 2 },
+        collider: { rx: 0.072, ry: 0.034 },
+        standOffset: { dx: -0.025, dy: -0.012 },
+        restOffset: { dx: 0.09, dy: 0.036 },
+        sleepSprite: {
+          male: SCENE_PROPS.terraceLeantoSleepMale,
+          female: SCENE_PROPS.terraceLeantoSleepFemale,
+        },
         effect: 'lantern',
-        glows: [{ x: 0.216, y: 0.585, size: 0.16 }],
+        minStage: 1,
       },
       {
         tier: 3,
+        name: 'Timber Shelter',
+        sprite: SCENE_PROPS.shedUpgraded,
+        propScale: 0.3,
+        cost: { timber: 3, cloth: 2 },
+        collider: { rx: 0.072, ry: 0.034 },
+        standOffset: { dx: 0.004, dy: -0.024 },
+        restOffset: { dx: 0.09, dy: 0.036 },
+        effect: 'lantern',
+        glows: [{ x: 0.216, y: 0.585, size: 0.16 }],
+        minStage: 2,
+      },
+      {
+        tier: 4,
         name: 'Insulated Hut',
         sprite: SCENE_PROPS.shelterT3,
-        propScale: 0.24,
+        propScale: 0.31,
         cost: { timber: 4, scrap: 2, stone: 2 },
-        collider: { rx: 0.068, ry: 0.034 },
+        collider: { rx: 0.074, ry: 0.035 },
         standOffset: { dx: 0.012, dy: -0.022 },
-        restOffset: { dx: 0.09, dy: 0.035 },
+        restOffset: { dx: 0.092, dy: 0.036 },
         effect: 'warm',
         /* Warm window on the gable wall + the doorway lantern */
         glows: [
           { x: 0.3, y: 0.59, size: 0.2 },
           { x: 0.595, y: 0.73, size: 0.15 },
         ],
+        minStage: 2,
       },
     ],
   },
@@ -341,15 +395,16 @@ export const TERRACE_STATIONS: StationConfig[] = [
     baseTier: 1,
     buildStandOffset: FIREPIT_STAND,
     tiers: [
-      { tier: 1, name: 'Twig Fire Pit', sprite: SCENE_PROPS.firepitT1, propScale: 0.058, cost: {}, collider: { rx: 0.042, ry: 0.026 }, standOffset: FIREPIT_STAND, effect: 'logs' },
-      { tier: 2, name: 'Stacked Logs', sprite: SCENE_PROPS.firepitT2, propScale: 0.088, cost: { timber: 2 }, collider: { rx: 0.042, ry: 0.026 }, standOffset: FIREPIT_STAND, effect: 'logs' },
-      { tier: 3, name: 'Stone-Ring Hearth', sprite: SCENE_PROPS.firepit, propScale: 0.085, cost: { timber: 2, scrap: 1, stone: 2 }, collider: { rx: 0.042, ry: 0.026 }, standOffset: FIREPIT_STAND, effect: 'stones' },
+      { tier: 1, name: 'Twig Fire Pit', sprite: SCENE_PROPS.firepitT1, propScale: 0.058, cost: {}, collider: { rx: 0.042, ry: 0.026 }, standOffset: FIREPIT_STAND, effect: 'logs', minStage: 1 },
+      { tier: 2, name: 'Stacked Logs', sprite: SCENE_PROPS.firepitT2, propScale: 0.088, cost: { timber: 2 }, collider: { rx: 0.042, ry: 0.026 }, standOffset: FIREPIT_STAND, effect: 'logs', minStage: 1 },
+      { tier: 3, name: 'Stone-Ring Hearth', sprite: SCENE_PROPS.firepit, propScale: 0.085, cost: { timber: 2, scrap: 1, stone: 2 }, collider: { rx: 0.042, ry: 0.026 }, standOffset: FIREPIT_STAND, effect: 'stones', minStage: 2 },
     ],
   },
-  /* Slot-placed stations: built into whichever free build slot the player picks */
+  /* Slot-placed stations: built into whichever free build slot the player picks (unlocked from Stage 2+) */
   {
     id: 'planter',
     assignableId: 'planter',
+    minStage: 2,
     icon: '🌱',
     baseTier: 0,
     tiers: [
@@ -361,6 +416,7 @@ export const TERRACE_STATIONS: StationConfig[] = [
   {
     id: 'barrel',
     assignableId: 'rain-barrel',
+    minStage: 2,
     icon: '💧',
     baseTier: 0,
     tiers: [
@@ -372,6 +428,7 @@ export const TERRACE_STATIONS: StationConfig[] = [
   {
     id: 'grill',
     assignableId: 'grill',
+    minStage: 2,
     icon: '🍳',
     baseTier: 0,
     tiers: [
@@ -384,6 +441,7 @@ export const TERRACE_STATIONS: StationConfig[] = [
   {
     id: 'sewing',
     assignableId: 'sewing',
+    minStage: 2,
     icon: '🧵',
     baseTier: 0,
     tiers: [
@@ -397,7 +455,7 @@ export const TERRACE_STATIONS: StationConfig[] = [
 ];
 
 export const terraceScene: ShelterSceneConfig = {
-  backdrop: assetUrl('/source/scenes/terrace-stage.webp'),
+  backdrop: TERRACE_STAGE_BACKDROPS[1],
 
   walkableArea: { xMin: 0.12, xMax: 0.9, yMin: 0.53, yMax: 0.88 },
   obstacles: [
@@ -429,11 +487,9 @@ export const terraceScene: ShelterSceneConfig = {
       type: 'sleep',
       station: 'shelter',
       position: SHED_POS,
-      propSprite: SCENE_PROPS.clothShed,
-      propScale: 0.19,
-      label: 'Rest by shelter',
-      collider: { rx: 0.062, ry: 0.03 },
-      standOffset: { dx: -0.03, dy: -0.012 },
+      propSprite: '',
+      label: 'Craft Ground Tarp',
+      standOffset: { dx: 0.085, dy: 0.035 },
       restOffset: { dx: 0.085, dy: 0.035 },
     },
     /* ── 4 flexible build slots: an empty "Build here" blueprint until the player places a station ── */

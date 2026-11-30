@@ -3,6 +3,7 @@ import TerraceLiftCutscene from './TerraceLiftCutscene.tsx';
 import { useGameStore } from '../game/store/useGameStore.ts';
 import { stopLiftHum } from '../game/audio/soundEngine.ts';
 import { preloadShelterScene } from '../game/renderer/preloadScene.ts';
+import { readStoredTerraceState } from '../game/engine/terraceState.ts';
 import { liftRideTimeline, type BuildingFloorId } from '../game/data/floors.ts';
 import { isCutsceneSkipKey } from './cutsceneKeys.ts';
 
@@ -31,7 +32,7 @@ export default function LiftRideScreen({ fromFloor, toFloor, onArrive }: LiftRid
 
   /* Decode the rooftop stage early so the live scene reveals without a pop-in */
   useEffect(() => {
-    if (toFloor === 'R') preloadShelterScene('terrace');
+    if (toFloor === 'R') preloadShelterScene('terrace', readStoredTerraceState()?.terraceStage ?? 1);
   }, [toFloor]);
 
   useEffect(() => {

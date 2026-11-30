@@ -1,6 +1,7 @@
 /* ───── Shelter Scene Configuration Schema ───── */
 
-import type { ResourceId } from '../../types/game.ts';
+import type { ResourceId, TravelerGender } from '../../types/game.ts';
+import type { TerraceStage } from '../media.ts';
 import type { StageSafeArea } from '../../engine/stageFit.ts';
 
 export interface HotspotConfig {
@@ -14,9 +15,11 @@ export interface HotspotConfig {
   propSprite: string;
   /** Sprite after interaction (e.g. cleared boxes) */
   propSpriteAfter?: string;
-  /** Searchables: the prop fades away once searched, freeing its floor (light cardboard cartons) */
+  /** Searchables: the prop fades away immediately once searched (legacy one-step cartons) */
   clearsWhenSearched?: boolean;
-  /** Searchables that stay once searched (wooden crates): hover text for the emptied prop */
+  /** Searchables: after searching once, the container stays visible and offers a `Clean` action */
+  cleanableWhenSearched?: boolean;
+  /** Searchables that stay once searched (wooden crates / searched cartons): hover text for the emptied prop */
   searchedLabel?: string;
   /** Scale of the prop sprite relative to stage height */
   propScale?: number;
@@ -67,6 +70,10 @@ export interface StationTierConfig {
   standOffset?: { dx: number; dy: number };
   /** Shelter only: where the traveler sits to rest during day/dusk */
   restOffset?: { dx: number; dy: number };
+  /** Shelter only: pixel-aligned sleeping art swapped onto the shelter sprite (hides separate Traveler sprite) */
+  sleepSprite?: Partial<Record<TravelerGender, string>>;
+  /** Earliest rooftop terrace stage at which this tier is buildable / upgradeable (defaults to 1) */
+  minStage?: TerraceStage;
   effect: BuildEffect;
   /** Warm light points as fractions of the sprite (x from left, y from top) that glow at dusk/night */
   glows?: { x: number; y: number; size: number }[];
@@ -78,6 +85,8 @@ export interface StationConfig {
   hotspotId?: string;
   /** Set for stations the player places in a free build slot */
   assignableId?: AssignableStationId;
+  /** Earliest rooftop terrace stage at which this station unlocks (defaults to 1) */
+  minStage?: TerraceStage;
   /** Emoji shown in the station's action menu title */
   icon: string;
   /** Tier at the start of a run (0 = not built yet) */

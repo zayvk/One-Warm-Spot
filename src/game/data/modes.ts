@@ -69,12 +69,12 @@ export function startingResources(mode: GameMode): Record<ResourceId, number> {
 export const TEST_MODE_GENEROUS_START = true;
 
 export const GENEROUS_TEST_POOL: Readonly<Record<ResourceId, number>> = {
-  timber: 40,
-  cloth: 15,
+  timber: 46,
+  cloth: 22,
   seeds: 10,
   water: 8,
   scrap: 20,
-  stone: 16,
+  stone: 18,
   food: 6,
 };
 

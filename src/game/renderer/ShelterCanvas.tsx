@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback, useImperativeHandle, useState, type Ref } from 'react';
 import { Application } from 'pixi.js';
 import { useGameStore } from '../store/useGameStore.ts';
-import { UI_ASSETS } from '../data/media.ts';
+import { UI_ASSETS, type TerraceStage } from '../data/media.ts';
 import { canAfford, computeCozyIndex, spendResources } from '../engine/progression.ts';
 import {
   BOX_STAMINA_COST,
@@ -12,6 +12,7 @@ import { gatherStaminaCost, strengthDriftFactor } from '../engine/stations.ts';
 import {
   ShelterScene,
   type BuildCallback,
+  type ContainerMenuCallback,
   type CookCallback,
   type HoverLabelCallback,
   type RewardCallback,
@@ -37,6 +38,10 @@ export interface ShelterCanvasHandle {
   requestBuild: (stationId: string) => boolean;
   /** Execute a contextual action from the in-world PropActionMenu */
   performStationAction: (stationId: string, action: StationMenuAction) => boolean;
+  /** Walk to a container hotspot and run Search or Clean */
+  performContainerAction: (hotspotId: string, action: 'search' | 'clean') => boolean;
+  /** Advance the rooftop terrace restoration stage beneath existing structures */
+  restoreTerraceStage: (nextStage?: TerraceStage) => boolean;
   /** Walk to an empty build slot and place a station there */
   buildInSlot: (slotId: string, stationId: AssignableStationId) => boolean;
   /** Cook a grill recipe */
@@ -52,6 +57,8 @@ export interface ShelterCanvasProps {
   onStationMenuOpen?: StationMenuCallback;
   /** An empty build slot was clicked (open the "what to build here" menu) */
   onSlotMenuOpen?: SlotMenuCallback;
+  /** A cardboard box / wooden crate was clicked (`Search` or `Clean`) */
+  onContainerMenuOpen?: ContainerMenuCallback;
   /** The traveler reached a door; return true if it leads somewhere (e.g. `stairwell-door`) */
   onDoor?: (doorId: string) => boolean;
   /** The fitted stage rect (screen px), now and after every refit */
@@ -75,6 +82,7 @@ export default function ShelterCanvas({
   onStationOpen,
   onStationMenuOpen,
   onSlotMenuOpen,
+  onContainerMenuOpen,
   onDoor,
   onStageChange,
   onHoverLabelChange,
@@ -86,6 +94,7 @@ export default function ShelterCanvas({
   const stationOpenCbRef = useRef(onStationOpen);
   const stationMenuCbRef = useRef(onStationMenuOpen);
   const slotMenuCbRef = useRef(onSlotMenuOpen);
+  const containerMenuCbRef = useRef(onContainerMenuOpen);
   const doorCbRef = useRef(onDoor);
   const stageCbRef = useRef(onStageChange);
   const hoverLabelCbRef = useRef(onHoverLabelChange);
@@ -98,6 +107,7 @@ export default function ShelterCanvas({
     stationOpenCbRef.current = onStationOpen;
     stationMenuCbRef.current = onStationMenuOpen;
     slotMenuCbRef.current = onSlotMenuOpen;
+    containerMenuCbRef.current = onContainerMenuOpen;
     doorCbRef.current = onDoor;
     stageCbRef.current = onStageChange;
     hoverLabelCbRef.current = onHoverLabelChange;
@@ -107,6 +117,7 @@ export default function ShelterCanvas({
     onStationOpen,
     onStationMenuOpen,
     onSlotMenuOpen,
+    onContainerMenuOpen,
     onDoor,
     onStageChange,
     onHoverLabelChange,
@@ -117,6 +128,10 @@ export default function ShelterCanvas({
     requestBuild: (id: string) => sceneRef.current?.requestBuild(id) ?? false,
     performStationAction: (id: string, action: StationMenuAction) =>
       sceneRef.current?.performStationAction(id, action) ?? false,
+    performContainerAction: (hotspotId: string, action: 'search' | 'clean') =>
+      sceneRef.current?.performContainerAction(hotspotId, action) ?? false,
+    restoreTerraceStage: (nextStage: TerraceStage = 2) =>
+      sceneRef.current?.restoreTerraceStage(nextStage) ?? false,
     buildInSlot: (slotId: string, stationId: AssignableStationId) =>
       sceneRef.current?.requestBuildInSlot(slotId, stationId) ?? false,
     cook: (id: string) => sceneRef.current?.cook(id) ?? NOT_READY,
@@ -268,6 +283,7 @@ export default function ShelterCanvas({
         scene.setStationOpenCallback((station, anchor) => stationOpenCbRef.current?.(station, anchor));
         scene.setStationMenuCallback((stationId, anchor) => stationMenuCbRef.current?.(stationId, anchor));
         scene.setSlotMenuCallback((slotId, anchor) => slotMenuCbRef.current?.(slotId, anchor));
+        scene.setContainerMenuCallback((menu) => containerMenuCbRef.current?.(menu));
         scene.setStationStateCallback(handleStationState);
         scene.setReadyCallback(() => {
           if (!disposed) {

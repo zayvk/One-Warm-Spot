@@ -11,6 +11,7 @@ import {
 } from '../terraceSpawns.ts';
 import {
   DEFAULT_TERRACE_SPAWNS,
+  FRESH_CRATE_VARIANTS,
   TERRACE_BOX_IDS,
   TERRACE_BUILD_SLOTS,
   TERRACE_CARDBOARD_IDS,
@@ -41,15 +42,21 @@ describe('generateTerraceSpawns', () => {
     }
   });
 
-  it('starts with both wooden crates, 1–2 fresh cardboard cartons and each weed sprite twice, gently varied in size', () => {
+  it('starts with 2 distinct wooden crates from the 3 variants, 1–2 fresh cardboard cartons and each weed sprite twice, gently varied in size', () => {
     const cartonCounts = new Set<number>();
+    const seenCrateVariants = new Set<string>();
     for (const seed of SEEDS.slice(0, 80)) {
       const spawns = generateTerraceSpawns(seed);
       const crates = TERRACE_CRATE_IDS.map((id) => spawns[id].variant).sort();
       const cartons = TERRACE_CARDBOARD_IDS.filter((id) => spawns[id]).map((id) => spawns[id].variant);
       const weeds = TERRACE_WEED_IDS.map((id) => spawns[id].variant).sort();
-      expect(crates).toEqual(['box-double', 'boxes-intact']);
+      expect(crates).toHaveLength(2);
+      expect(new Set(crates).size).toBe(2);
       expect(crates.every(isCrateVariant)).toBe(true);
+      for (const v of crates) {
+        expect(FRESH_CRATE_VARIANTS).toContain(v);
+        seenCrateVariants.add(v);
+      }
       cartonCounts.add(cartons.length);
       expect(cartons.length).toBeGreaterThanOrEqual(1);
       expect(cartons.length).toBeLessThanOrEqual(2);
@@ -62,6 +69,7 @@ describe('generateTerraceSpawns', () => {
       }
     }
     expect([...cartonCounts].sort()).toEqual([1, 2]);
+    expect(seenCrateVariants.size).toBe(FRESH_CRATE_VARIANTS.length);
   });
 
   it('is deterministic per seed and varies between runs', () => {

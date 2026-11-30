@@ -2,10 +2,10 @@
 
 import {
   DEFAULT_TERRACE_SPAWNS,
+  FRESH_CRATE_VARIANTS,
   TERRACE_BOX_IDS,
   TERRACE_CARDBOARD_IDS,
   TERRACE_CRATE_IDS,
-  TERRACE_CRATE_VARIANTS,
   TERRACE_SPAWN_RULES,
   TERRACE_WEED_IDS,
   TERRACE_WEED_VARIANTS,
@@ -13,7 +13,6 @@ import {
   terraceScene,
   terraceVariantConfig,
   isBoxVariant,
-  type TerraceCrateVariant,
   type TerracePropSpawn,
   type TerracePropVariant,
   type TerraceSpawns,
@@ -178,7 +177,7 @@ function tryLayout(rng: Rng): TerraceSpawns | null {
   const placed: TerracePropSpawn[] = [];
   const spawns: TerraceSpawns = {};
 
-  const crateVariants = shuffle(Object.keys(TERRACE_CRATE_VARIANTS) as TerraceCrateVariant[], rng);
+  const crateVariants = shuffle(FRESH_CRATE_VARIANTS, rng);
   const cartons = STARTING_CARDBOARD.min + Math.floor(rng() * (STARTING_CARDBOARD.max - STARTING_CARDBOARD.min + 1));
   const cardboardVariants = shuffle(WIND_CARDBOARD_VARIANTS, rng).slice(0, cartons);
   const weedKinds = Object.keys(TERRACE_WEED_VARIANTS) as TerraceWeedVariant[];

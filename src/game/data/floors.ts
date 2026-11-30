@@ -1,11 +1,10 @@
 /* ───── Old Apartment building: floors, hotspots & lift-ride timing (pure data) ───── */
 
-import { CUTSCENE_ASSETS, SCENE_STAGES } from './media.ts';
+import { CUTSCENE_ASSETS, TERRACE_STAGE_BACKDROPS, terraceStageBackdrop, type TerraceStage } from './media.ts';
 import { RESOURCE_MAP } from './resources.ts';
 import type { StageSafeArea } from '../engine/stageFit.ts';
 import { TERRACE_SAFE_AREA } from './scenes/terrace.ts';
 import type { ResourceId } from '../types/game.ts';
-import { assetUrl } from '../engine/assetUrl.ts';
 
 /** Every lift stop: the four apartment floors and the Rooftop Terrace */
 export type BuildingFloorId = 1 | 2 | 3 | 4 | 'R';
@@ -361,7 +360,22 @@ export function findEnterableDoor(floor: DownstairsFloorId, doorId: string): Flo
   return BUILDING_FLOORS[floor].hotspots.find((h) => h.id === doorId && h.enterable);
 }
 
-const ROOFTOP_STAGE = SCENE_STAGES.terrace ?? assetUrl('/source/scenes/terrace-stage.webp');
+const DEFAULT_ROOFTOP_STAGE = TERRACE_STAGE_BACKDROPS[1];
+
+/** Required rooftop terrace restoration stage to reach each floor in the lift */
+export function requiredTerraceStageForFloor(floor: BuildingFloorId): TerraceStage {
+  return floor === 'R' ? 1 : floor;
+}
+
+/** Whether the lift currently reaches `floor` at `terraceStage` (Stage 1 = R + Floor 1; Stages 2..4 unlock Floors 2..4) */
+export function isFloorUnlockedForStage(floor: BuildingFloorId, terraceStage: TerraceStage): boolean {
+  return floor === 'R' || floor <= Math.min(4, terraceStage);
+}
+
+/** Calm player-facing explanation for a locked elevator floor (zero internal stage codes) */
+export function lockedFloorHint(floor: DownstairsFloorId): string {
+  return `Restore the terrace further to reach Floor ${floor}`;
+}
 
 export function floorLevel(floor: BuildingFloorId): number {
   return BUILDING_FLOOR_ORDER.indexOf(floor);
@@ -373,8 +387,10 @@ export function floorIndicator(floor: BuildingFloorId): string {
 }
 
 /** The painting seen through the lift doors at a floor */
-export function floorBackdrop(floor: BuildingFloorId): string {
-  return floor === 'R' ? ROOFTOP_STAGE : BUILDING_FLOORS[floor].backdrop;
+export function floorBackdrop(floor: BuildingFloorId, terraceStage: TerraceStage = 1): string {
+  return floor === 'R'
+    ? (TERRACE_STAGE_BACKDROPS[terraceStage] ?? terraceStageBackdrop(1) ?? DEFAULT_ROOFTOP_STAGE)
+    : BUILDING_FLOORS[floor].backdrop;
 }
 
 /**

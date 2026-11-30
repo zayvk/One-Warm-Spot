@@ -19,6 +19,7 @@ import {
 } from '../data/scenes/terrace.ts';
 import type { StationId } from '../data/scenes/types.ts';
 import { BUILDING_FLOORS, type FloorResetRule } from '../data/floors.ts';
+import type { TerraceStage } from '../data/media.ts';
 import type { Weather } from '../types/game.ts';
 import { PERK_IDS } from '../data/recipes.ts';
 import {
@@ -40,6 +41,7 @@ import {
 export const TERRACE_STATE_KEY = 'ows_terrace_state';
 
 export interface TerraceState {
+  terraceStage: TerraceStage;
   fireLit: boolean;
   searchedBoxes: string[];
   clearedWeeds: string[];
@@ -109,10 +111,11 @@ export function stationTiersOf(s: TerraceState): StationTiers {
 
 export function emptyTerraceState(spawns: TerraceSpawns | null = null): TerraceState {
   return {
+    terraceStage: 1,
     fireLit: false,
     searchedBoxes: [],
     clearedWeeds: [],
-    shelterTier: 1,
+    shelterTier: 0,
     firepitTier: 1,
     planterTier: 0,
     barrelTier: 0,
@@ -226,12 +229,16 @@ function parseRoomLayouts(
   return out;
 }
 
+const isTerraceStage = (v: unknown): v is TerraceStage =>
+  v === 1 || v === 2 || v === 3 || v === 4 || v === 5;
+
 /**
  * Shared normalizer. `strict` (backups) rejects any damaged field with `null`;
  * lenient mode (localStorage) falls back to safe defaults instead.
  */
 function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): TerraceState | null {
   if (strict) {
+    if (obj.terraceStage !== undefined && !isTerraceStage(obj.terraceStage)) return null;
     if (typeof obj.fireLit !== 'boolean') return null;
     if (!isStringList(obj.searchedBoxes) || !isStringList(obj.clearedWeeds)) return null;
     if (obj.builtProps !== undefined && !isStringList(obj.builtProps)) return null;
@@ -246,6 +253,7 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
   }
 
   const state = emptyTerraceState(null);
+  if (isTerraceStage(obj.terraceStage)) state.terraceStage = obj.terraceStage;
   state.fireLit = Boolean(obj.fireLit);
   const rawSearched = Array.isArray(obj.searchedBoxes)
     ? stringList(obj.searchedBoxes)
@@ -254,11 +262,11 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
       : [];
   state.clearedWeeds = stringList(obj.clearedWeeds);
 
-  /* Legacy one-off builds become Tier 2 of their station */
+  /* Legacy one-off builds upgrade into their current station tier (Timber Shelter is now Tier 3) */
   const legacy: Partial<Record<StationId, number>> = {};
   for (const id of stringList(obj.builtProps)) {
     const station = LEGACY_BUILDS[id];
-    if (station) legacy[station] = 2;
+    if (station) legacy[station] = station === 'shelter' ? 3 : 2;
   }
 
   for (const station of TERRACE_STATIONS) {
@@ -300,6 +308,7 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
 
   /* Older box ids follow their prop: by art in saved layouts, by spot in the hand-placed one */
   let idMap: Record<string, string> = LEGACY_DEFAULT_BOX_IDS;
+  let migratedLegacyLayout = false;
   if (obj.spawns === undefined || obj.spawns === null) {
     state.spawns = null;
   } else {
@@ -308,6 +317,7 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
     } else {
       const migrated = migrateLegacyBoxes(obj.spawns as Record<string, unknown>);
       idMap = migrated.idMap;
+      migratedLegacyLayout = Object.keys(migrated.idMap).length > 0;
       state.spawns = parseSpawns(migrated.raw);
     }
     if (!state.spawns && strict) return null;
@@ -317,17 +327,27 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
   if (!state.spawns) idMap = LEGACY_DEFAULT_BOX_IDS;
 
   /*
-   * Searched wooden crates stay on the roof (kept in `searchedBoxes`); a searched carton
-   * is gone, so it simply has no spawn.
+   * Wooden crates stay on the roof (`searchedBoxes`); modern cardboard boxes also stay
+   * visible in `searchedBoxes` until Cleaned (when their spawn is removed). Only legacy
+   * pre-split `boxes-*` parcels clear automatically on migration.
    */
+  const fromLegacyBoxes =
+    migratedLegacyLayout ||
+    Boolean(obj.boxesSearched) ||
+    rawSearched.some((id) => id in LEGACY_DEFAULT_BOX_IDS);
   const searched = [...new Set(rawSearched.map((id) => idMap[id] ?? id))];
-  const searchedCartons = searched.filter((id) => isCardboardId(id));
-  if (searchedCartons.length > 0) {
-    const spawns = state.spawns ?? structuredClone(DEFAULT_TERRACE_SPAWNS);
-    for (const id of searchedCartons) delete spawns[id];
-    state.spawns = spawns;
+  if (fromLegacyBoxes) {
+    const searchedCartons = searched.filter((id) => isCardboardId(id));
+    if (searchedCartons.length > 0) {
+      const spawns = state.spawns ?? structuredClone(DEFAULT_TERRACE_SPAWNS);
+      for (const id of searchedCartons) delete spawns[id];
+      state.spawns = spawns;
+    }
+    state.searchedBoxes = searched.filter((id) => isCrateId(id));
+  } else {
+    const activeSpawns = state.spawns ?? DEFAULT_TERRACE_SPAWNS;
+    state.searchedBoxes = searched.filter((id) => isCrateId(id) || (isCardboardId(id) && Boolean(activeSpawns[id])));
   }
-  state.searchedBoxes = searched.filter((id) => isCrateId(id));
   return state;
 }
 

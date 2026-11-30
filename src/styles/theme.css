@@ -1936,12 +1936,44 @@ button:disabled {
   transform: scale(0.95);
 }
 
-.ows-lift-btn__label {
+.ows-lift-btn__main {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ows-lift-btn__label {
   font-size: 0.85rem;
   font-weight: 600;
   line-height: 1.25;
+}
+
+.ows-lift-btn__hint {
+  font-size: 0.7rem;
+  line-height: 1.2;
+  color: rgba(247, 231, 200, 0.72);
+}
+
+.ows-lift-btn--locked {
+  cursor: not-allowed;
+  opacity: 0.54;
+}
+
+.ows-lift-btn--locked .ows-lift-btn__disc {
+  color: #6b4e33;
+  background: radial-gradient(circle at 35% 30%, #d8c29e 0%, #9b7d53 70%, #7a5f3b 100%);
+  box-shadow: 0 0 0 2px #6b4e33;
+}
+
+.ows-lift-btn__lock {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  color: rgba(247, 231, 200, 0.82);
 }
 
 /* The floor you're on: lit amber, not pressable */
@@ -5521,4 +5553,166 @@ button:disabled {
   15% { opacity: 1; }
   80% { opacity: 1; }
   100% { opacity: 0; }
+}
+
+/* ───── Stage 1 -> Stage 2 Rooftop Restoration Prompt & Cutscene ───── */
+
+.ows-restore-wrap {
+  position: fixed;
+  top: calc(var(--hud-row-bottom) + 8px);
+  left: var(--hud-left);
+  z-index: 32;
+  transform: scale(var(--ui-scale));
+  transform-origin: 0 0;
+}
+
+.ows-restore-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #f7e7c8;
+  border: 1.5px solid rgba(201, 154, 92, 0.72);
+  background: linear-gradient(165deg, rgba(114, 76, 42, 0.94) 0%, rgba(78, 50, 26, 0.94) 100%);
+  box-shadow:
+    0 6px 16px rgba(24, 14, 6, 0.34),
+    inset 0 1px 0 rgba(255, 228, 182, 0.35);
+}
+
+.ows-restore-btn--ready {
+  color: #462b12;
+  border-color: #d9a458;
+  background: linear-gradient(165deg, #fff2cf 0%, #ecc278 52%, #d69c46 100%);
+  box-shadow:
+    0 6px 20px rgba(214, 156, 70, 0.45),
+    inset 0 1px 0 rgba(255, 250, 236, 0.85);
+}
+
+.ows-restore-btn__badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(70, 43, 18, 0.16);
+}
+
+.ows-restore-checklist {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 278px;
+  max-width: min(340px, calc((100dvw - 24px) / var(--ui-text-scale)));
+  padding: 11px 13px;
+  border-radius: 14px;
+  border: 1px solid rgba(196, 154, 98, 0.72);
+  background: linear-gradient(170deg, rgba(252, 246, 236, 0.97) 0%, rgba(240, 228, 208, 0.97) 100%);
+  color: #3f2f21;
+  box-shadow: 0 12px 28px rgba(32, 20, 8, 0.32);
+  transform: scale(calc(var(--ui-text-scale) / var(--ui-scale))) translateY(-4px);
+  transform-origin: 0 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.ows-restore-checklist--open {
+  opacity: 1;
+  transform: scale(calc(var(--ui-text-scale) / var(--ui-scale))) translateY(0);
+}
+
+.ows-restore-checklist__title {
+  margin: 0 0 7px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.84rem;
+  color: #4f351e;
+}
+
+.ows-restore-checklist__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.77rem;
+  line-height: 1.3;
+}
+
+.ows-restore-checklist__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.ows-restore-item--done {
+  color: #4b6e3c;
+  font-weight: 600;
+}
+
+.ows-restore-item--pending {
+  color: #6b5642;
+}
+
+.ows-restore-checklist__cost {
+  margin: 8px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid rgba(186, 146, 98, 0.35);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #5b432c;
+}
+
+.ows-stage-restore-cutscene {
+  position: fixed;
+  inset: 0;
+  z-index: 192;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 44%, rgba(252, 236, 202, 0.96) 0%, rgba(220, 190, 146, 0.98) 100%);
+  transition: opacity 650ms ease;
+}
+
+.ows-stage-restore-cutscene--glow {
+  opacity: 1;
+  animation: owsRestoreGlowIn 650ms ease both;
+}
+
+.ows-stage-restore-cutscene--reveal {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ows-stage-restore-cutscene__card {
+  max-width: 520px;
+  text-align: center;
+  color: #3f2814;
+}
+
+.ows-stage-restore-cutscene__caption {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: clamp(1.3rem, 3vw, 1.85rem);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.ows-stage-restore-cutscene__sub {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #67472a;
+}
+
+@keyframes owsRestoreGlowIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+[data-reduce-motion='true'] .ows-stage-restore-cutscene,
+[data-reduce-motion='true'] .ows-stage-restore-cutscene--glow {
+  animation: none;
+  transition-duration: 140ms;
 }

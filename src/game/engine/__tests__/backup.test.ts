@@ -52,7 +52,7 @@ describe('backup files', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.save.resources.food).toBe(0);
-    expect(result.terrace).toMatchObject({ barrelTier: 2, barrelReady: true, firepitTier: 2, shelterTier: 1, grillTier: 0 });
+    expect(result.terrace).toMatchObject({ terraceStage: 1, barrelTier: 2, barrelReady: true, firepitTier: 2, shelterTier: 0, grillTier: 0 });
     /* Built before slots were flexible: the barrel keeps its old spot by the stairwell */
     expect(result.terrace?.slotAssignments).toEqual({ 'slot-1': null, 'slot-2': null, 'slot-3': null, 'slot-4': 'rain-barrel' });
   });
@@ -89,6 +89,7 @@ describe('backup files', () => {
   });
 
   it.each([
+    ['an out-of-range terrace stage', { terraceStage: 6 }],
     ['an unknown fire pit tier', { firepitTier: 5 }],
     ['an out-of-range grill tier', { grillTier: 9 }],
     ['a non-boolean harvest flag', { planterReady: 'soon' }],

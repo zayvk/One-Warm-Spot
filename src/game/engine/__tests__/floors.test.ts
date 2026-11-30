@@ -5,12 +5,15 @@ import {
   ELEVATOR_STOPS,
   floorBackdrop,
   floorCaption,
+  isFloorUnlockedForStage,
   liftRideTimeline,
   liftTickSequence,
+  lockedFloorHint,
+  requiredTerraceStageForFloor,
   type BuildingFloorId,
   type DownstairsFloorId,
 } from '../../data/floors.ts';
-import { CUTSCENE_ASSETS, SCENE_STAGES } from '../../data/media.ts';
+import { CUTSCENE_ASSETS, SCENE_STAGES, terraceStageBackdrop, TERRACE_STAGES } from '../../data/media.ts';
 
 const STOPS = BUILDING_FLOOR_ORDER;
 const PAIRS = STOPS.flatMap((from) => STOPS.filter((to) => to !== from).map((to) => [from, to] as const));
@@ -182,5 +185,39 @@ describe('building floor config', () => {
       floorCaption(2),
       floorCaption(1),
     ]);
+  });
+
+  it('unlocks elevator floors progressively across terrace stages 1..5', () => {
+    expect(requiredTerraceStageForFloor('R')).toBe(1);
+    expect(requiredTerraceStageForFloor(1)).toBe(1);
+    expect(requiredTerraceStageForFloor(2)).toBe(2);
+    expect(requiredTerraceStageForFloor(3)).toBe(3);
+    expect(requiredTerraceStageForFloor(4)).toBe(4);
+
+    expect(['R', 1, 2, 3, 4].map((f) => isFloorUnlockedForStage(f as BuildingFloorId, 1))).toEqual([
+      true, true, false, false, false,
+    ]);
+    expect(['R', 1, 2, 3, 4].map((f) => isFloorUnlockedForStage(f as BuildingFloorId, 2))).toEqual([
+      true, true, true, false, false,
+    ]);
+    expect(['R', 1, 2, 3, 4].map((f) => isFloorUnlockedForStage(f as BuildingFloorId, 3))).toEqual([
+      true, true, true, true, false,
+    ]);
+    expect(['R', 1, 2, 3, 4].map((f) => isFloorUnlockedForStage(f as BuildingFloorId, 4))).toEqual([
+      true, true, true, true, true,
+    ]);
+    expect(['R', 1, 2, 3, 4].map((f) => isFloorUnlockedForStage(f as BuildingFloorId, 5))).toEqual([
+      true, true, true, true, true,
+    ]);
+
+    for (const f of [2, 3, 4] as const) {
+      const hint = lockedFloorHint(f);
+      expect(hint).toContain(`Floor ${f}`);
+      expect(hint).not.toMatch(/stage|T\d/i);
+    }
+
+    for (const stage of TERRACE_STAGES) {
+      expect(floorBackdrop('R', stage)).toBe(terraceStageBackdrop(stage));
+    }
   });
 });

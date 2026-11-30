@@ -100,13 +100,44 @@ export const ALL_TRAVELER_SPRITES: string[] = (['female', 'male'] as TravelerGen
 
 /* ───── Scene Stages ───── */
 
+/** Progressive 5-stage rooftop terrace progression (1 = cracked ruin -> 5 = restored pergola) */
+export type TerraceStage = 1 | 2 | 3 | 4 | 5;
+
+export const TERRACE_STAGES: readonly TerraceStage[] = [1, 2, 3, 4, 5];
+
+export const TERRACE_STAGE_BACKDROPS: Record<TerraceStage, string> = {
+  1: assetUrl('/source/scenes/terrace-stage-1.webp'),
+  2: assetUrl('/source/scenes/terrace-stage-2.webp'),
+  3: assetUrl('/source/scenes/terrace-stage-3.webp'),
+  4: assetUrl('/source/scenes/terrace-stage-4.webp'),
+  5: assetUrl('/source/scenes/terrace-stage-5.webp'),
+};
+
+export function terraceStageBackdrop(stage: TerraceStage = 1): string {
+  return TERRACE_STAGE_BACKDROPS[stage] ?? TERRACE_STAGE_BACKDROPS[1];
+}
+
 export const SCENE_STAGES: Partial<Record<SiteId, string>> = {
-  terrace: assetUrl('/source/scenes/terrace-stage.webp'),
+  terrace: TERRACE_STAGE_BACKDROPS[1],
 };
 
 /* ───── Scene Props ───── */
 
 export const SCENE_PROPS = {
+  /* Stage 1 rooftop starter props (soft gouache matching terrace-stage-1..5) */
+  terraceTarp: assetUrl('/source/props/terrace/prop-s1-tarp.webp'),
+  terraceLeanto: assetUrl('/source/props/terrace/prop-s1-leanto.webp'),
+  terraceLeantoSleepMale: assetUrl('/source/props/terrace/prop-s1-leanto-sleep-male.webp'),
+  terraceLeantoSleepFemale: assetUrl('/source/props/terrace/prop-s1-leanto-sleep-female.webp'),
+  s1Weed1: assetUrl('/source/props/terrace/prop-s1-weed-1.webp'),
+  s1Weed2: assetUrl('/source/props/terrace/prop-s1-weed-2.webp'),
+  s1Weed3: assetUrl('/source/props/terrace/prop-s1-weed-3.webp'),
+  s1Cardboard1: assetUrl('/source/props/terrace/prop-s1-cardboard-1.webp'),
+  s1Cardboard2: assetUrl('/source/props/terrace/prop-s1-cardboard-2.webp'),
+  s1Cardboard3: assetUrl('/source/props/terrace/prop-s1-cardboard-3.webp'),
+  s1Woodcrate1: assetUrl('/source/props/terrace/prop-s1-woodcrate-1.webp'),
+  s1Woodcrate2: assetUrl('/source/props/terrace/prop-s1-woodcrate-2.webp'),
+  s1Woodcrate3: assetUrl('/source/props/terrace/prop-s1-woodcrate-3.webp'),
   /* Fire pit: T1 makeshift twigs → T2 stacked logs → T3 stone-ring hearth */
   firepitT1: assetUrl('/source/props/prop-firepit-t1.webp'),
   firepitT2: assetUrl('/source/props/prop-firepit-t2.webp'),
@@ -115,7 +146,7 @@ export const SCENE_PROPS = {
   'prop-boxes-cleared': assetUrl('/source/props/prop-boxes-cleared.webp'),
   'prop-weeds-1': assetUrl('/source/props/prop-weeds-1.webp'),
   'prop-weeds-2': assetUrl('/source/props/prop-weeds-2.webp'),
-  /* Shelter: T1 cloth lean-to → T2 timber shelter → T3 insulated hut */
+  /* Shelter: T1 ground tarp → T2 patched cloth lean-to → T3 timber shelter → T4 insulated hut */
   clothShed: assetUrl('/source/props/prop-cloth-shed.webp'),
   shedUpgraded: assetUrl('/source/props/prop-shed-upgraded.webp'),
   shelterT3: assetUrl('/source/props/prop-shelter-t3.webp'),

@@ -80,7 +80,7 @@ The game has **pivoted away from menu-drawer clicking** toward a **living, point
    3. **Doors Open to Sunlight** — a vintage brass *"ding!"*, the doors slide apart onto the sunlit rooftop, the Terrace ambience swells, an *"Old Apartment Terrace"* caption appears, and the view steps through the doorway into the live shelter, where the traveler walks out of the rooftop stairwell door.
    Every cutscene is skippable at any moment (Skip button, click, `Space` / `Enter` / `Escape`) and respects Reduce Motion (no push-ins, tremor or sliding — calm fades instead).
 4. **Interactive Shelter** — The point-and-click painted scene (see below), with a minimal floating HUD: a **← Title** button with the lantern emblem, shelter name (on wide screens) and today's **weather chip** (top-left), the centered **Found Materials Pouch** (all 7 resources, each with an instant parchment hover/focus tooltip pill naming the resource), and a bottom-left **Vitality Medallion** (`Day N` plaque, bronze sky medallion, Stamina & Strength bars). Crafting and upgrading happen directly in-world via floor blueprints and contextual prop menus above each station. If the stage art needs a moment to load, a softly pulsing lantern emblem waits in its place. Progress auto-saves.
-5. **The Old Elevator & Four Apartment Floors (Terrace)** — Clicking the rooftop's ajar stairwell/lift door walks the traveler over and opens the **Elevator Floor Panel**: a small antique-brass plate with round, softly glowing buttons stacked top to bottom:
+5. **The Old Elevator & Four Apartment Floors (Terrace)** — Clicking the rooftop's ajar stairwell/lift door walks the traveler over and opens the **Elevator Floor Panel**: a small antique-brass plate with round, softly glowing buttons stacked top to bottom (`R` + unlocked floors: Ground Floor `1` at start, unlocking Floors `2`–`4` as the rooftop terrace is restored):
 
    | Button | Stop |
    |---|---|
@@ -132,7 +132,7 @@ The game has **pivoted away from menu-drawer clicking** toward a **living, point
     - **Tier 1 · Makeshift Twigs** (start) — a modest, delicate flame, sparse sparks and a soft compact glow.
     - **Tier 2 · Stacked Logs** — a taller, livelier multi-tongue flame (deep amber outside, bright gold core), steadier rising embers, a ~35% wider and brighter glow pool, and a fuller crackle.
     - **Tier 3 · Stone-Ring Hearth** — a rich hearth fire: layered dancing flames over a pulsing coal bed, frequent drifting embers, curling translucent smoke wisps, a lush wide golden glow that transforms the rooftop at Dusk and Night, and the richest crackle.
-  - **Shelter (3 tiers: Cloth Lean-to → Timber Shelter → Insulated Hut) — Context-Aware Rest & Sleep** — tucked into the back-left corner, sheltered by the brick wall:
+  - **Shelter (4 tiers: Ground Tarp → Patched Cloth Lean-to → Timber Shelter → Insulated Hut) — Context-Aware Rest & Sleep** — starts as a corner build spot in Stage 1, tucked against the brick parapet:
     - During **Day** or **Dusk**, hovering reads **"Rest by shelter"** — resting (**☕ Rest** in its menu) sits beside the shelter, restores **+25 Stamina**, and smoothly shifts the sky to the next phase over 1.4s.
     - During **Night**, hovering reads **"Sleep until morning"** — sleeping (**🌙 Sleep**) tucks into the bedroll under the shelter in starry twilight, then transitions into **Day N+1 · Morning** with a morning toast. A better shelter means a better night: you wake with at least **75% (T1) → 90% (T2) → 100% (T3) Stamina** (+10% with *Warm Patchwork Sheets*, capped at 100). Strength eases `-10` overnight, or just `-5` in the Insulated Hut. Each new morning the farm is ready to harvest and the rain barrel has refilled.
     - The Timber Shelter's hanging lantern glows at dusk and night; the Insulated Hut glows warmly from its **window and doorway lantern**.
@@ -174,7 +174,7 @@ The game has **pivoted away from menu-drawer clicking** toward a **living, point
 
   | Station | Tiers (cost to build each) |
   |---|---|
-  | 🛖 **Shelter** | T1 Cloth Lean-to *(start)* → T2 Timber Shelter `3🪵 2🧵` → T3 Insulated Hut `4🪵 2🔩 2🪨` |
+  | 🛖 **Shelter** | Craft Ground Tarp `2🧵 1🪵` → Patched Cloth Lean-to `2🪵 2🧵` → *(Stage 2+)* Timber Shelter `3🪵 2🧵` → Insulated Hut `4🪵 2🔩 2🪨` |
   | 🔥 **Fire Pit** | T1 Twig Fire Pit *(start)* → T2 Stacked Logs `2🪵` → T3 Stone-Ring Hearth `2🪵 1🔩 2🪨` |
   | 🌱 **Farm** | T1 Seedling Crate `1🪵 1🌱` → T2 Herb Planter `2🪵 2🌱` → T3 Trellis Garden `3🪵 2🔩 2🌱` |
   | 💧 **Rainwater Barrel** | T1 Bucket Barrel `1🪵 1🧵` → T2 Rain Barrel `2🪵 2🔩` → T3 Guttered Rain Rig `3🪵 2🔩 2🪨` |

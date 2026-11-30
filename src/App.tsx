@@ -11,7 +11,7 @@ import ApartmentRoomScreen from './ui/ApartmentRoomScreen.tsx';
 import LiftRideScreen from './ui/LiftRideScreen.tsx';
 import AudioToggle from './ui/AudioToggle.tsx';
 import NoticeToasts from './ui/NoticeToasts.tsx';
-import type { BuildingFloorId, DownstairsFloorId } from './game/data/floors.ts';
+import { isFloorUnlockedForStage, type BuildingFloorId, type DownstairsFloorId } from './game/data/floors.ts';
 import {
   locationForScreen,
   readResumeLocation,
@@ -29,9 +29,17 @@ export default function App() {
   const reduceMotion = useGameStore((s) => s.reduceMotion);
 
   /* A refresh lands back where the player was (this tab only — a new visit starts at the Title) */
-  const [resumed] = useState(() =>
-    readResumeLocation(useGameStore.getState().chosenSite, (doorId) => isSpotRepaired(readStoredTerraceState(), doorId)),
-  );
+  const [resumed] = useState(() => {
+    const terrace = readStoredTerraceState();
+    const loc = readResumeLocation(
+      useGameStore.getState().chosenSite,
+      (doorId) => isSpotRepaired(terrace, doorId),
+    );
+    if ((loc.screen === 'floor' || loc.screen === 'room') && !isFloorUnlockedForStage(loc.floor, terrace?.terraceStage ?? 1)) {
+      return { screen: 'shelter' as const };
+    }
+    return loc;
+  });
   const [screen, setScreen] = useState<Screen>(resumed.screen);
   /* Where the traveler is in the building, and the lift ride in progress */
   const [floor, setFloor] = useState<DownstairsFloorId>(

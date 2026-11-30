@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assetUrl } from '../assetUrl.ts';
 import { BG_TITLE, JIGSAW_IMAGES, SCENE_PROPS, travelerSpriteSrc } from '../../data/media.ts';
-import { ROOM_TYPES, ROOMS } from '../../data/rooms.ts';
+import { ROOM_TEMPLATES } from '../../data/rooms.ts';
 
 const PATH = '/source/props/prop-firepit.webp';
 
@@ -38,7 +38,7 @@ describe('assetUrl (public files at any deploy location)', () => {
       travelerSpriteSrc('female', 'idle'),
       ...Object.values(SCENE_PROPS),
       ...JIGSAW_IMAGES.map((i) => i.src),
-      ...ROOM_TYPES.flatMap((t) => [ROOMS[t].shell, ...ROOMS[t].props.map((p) => p.src)]),
+      ...ROOM_TEMPLATES.map((t) => t.image),
     ];
     for (const src of all) expect(src, src).toMatch(/^\/source\/[^/].*\.webp$/);
   });

@@ -3673,7 +3673,7 @@ button:disabled {
   transition: none;
 }
 
-/* ───── Apartment room interiors: grounded 2.5D furniture, window dust & time-of-day light ───── */
+/* ───── Apartment room interiors: painted rooms, warm hotspot glow, window dust & time-of-day light ───── */
 
 .ows-room {
   position: fixed;
@@ -3692,12 +3692,10 @@ button:disabled {
   --lit-dir: to left;
 }
 
-.ows-room--window-left .ows-room-prop--flipped,
 .ows-room--window-left .ows-room-traveler--flipped {
   --lit-dir: to left;
 }
 
-.ows-room--window-right .ows-room-prop--flipped,
 .ows-room--window-right .ows-room-traveler--flipped {
   --lit-dir: to right;
 }
@@ -3765,37 +3763,185 @@ button:disabled {
   user-select: none;
 }
 
-.ows-room-layer--props {
+.ows-room-layer--hotspots {
   z-index: 1;
 }
 
-.ows-room-prop {
+.ows-room-layer--traveler {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.ows-room-hotspot {
   position: absolute;
   padding: 0;
   border: none;
   background: transparent;
+  box-shadow: none;
   cursor: pointer;
   outline: none;
 }
 
-.ows-room-prop__art {
+.ows-room-hotspot:focus-visible {
+  outline: none;
+}
+
+.ows-room-hotspot:active:not(:disabled) {
+  transform: none;
+}
+
+.ows-room-hotspot__glow {
   position: absolute;
-  inset: 0;
-  display: block;
-  isolation: isolate;
-  transition: transform 200ms ease, filter 200ms ease, opacity 200ms ease;
-}
-
-.ows-room-prop__art img {
-  display: block;
-  width: 100%;
-  height: 100%;
+  inset: -10%;
+  border-radius: 50%;
   pointer-events: none;
-  user-select: none;
-  transition: filter 220ms ease;
+  background: radial-gradient(
+    ellipse at 50% 52%,
+    rgba(255, 228, 158, 0.28) 0%,
+    rgba(255, 206, 118, 0.14) 44%,
+    rgba(255, 194, 96, 0.04) 64%,
+    rgba(255, 194, 96, 0) 76%
+  );
+  opacity: 0.62;
+  transform: scale(0.98);
+  animation: owsHotspotBreathe 4.8s ease-in-out infinite alternate;
+  transition: opacity 220ms ease, transform 240ms ease, filter 220ms ease;
 }
 
-.ows-room-prop__lighting,
+@keyframes owsHotspotBreathe {
+  0% {
+    opacity: 0.44;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0.74;
+    transform: scale(1.03);
+  }
+}
+
+.ows-room--night .ows-room-hotspot:not(.ows-room-hotspot--searched):not(.ows-room-hotspot--failed) .ows-room-hotspot__glow {
+  filter: brightness(1.18);
+}
+
+.ows-room-hotspot:hover .ows-room-hotspot__glow,
+.ows-room-hotspot:focus-visible .ows-room-hotspot__glow,
+.ows-room-hotspot--hovered .ows-room-hotspot__glow {
+  opacity: 1;
+  transform: scale(1.06);
+  background: radial-gradient(
+    ellipse at 50% 52%,
+    rgba(255, 236, 178, 0.46) 0%,
+    rgba(255, 212, 126, 0.24) 46%,
+    rgba(255, 198, 102, 0.08) 66%,
+    rgba(255, 194, 96, 0) 78%
+  );
+}
+
+.ows-room-hotspot--glow .ows-room-hotspot__glow {
+  animation: owsHotspotPulse 900ms ease-out;
+}
+
+@keyframes owsHotspotPulse {
+  0% {
+    opacity: 1;
+    transform: scale(1.12);
+    filter: brightness(1.3);
+  }
+  100% {
+    opacity: 0.62;
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+.ows-room-hotspot--searched .ows-room-hotspot__glow {
+  animation: none;
+  opacity: 0.08;
+  transform: scale(0.95);
+}
+
+.ows-room-hotspot--searched:hover .ows-room-hotspot__glow,
+.ows-room-hotspot--searched:focus-visible .ows-room-hotspot__glow,
+.ows-room-hotspot--searched.ows-room-hotspot--hovered .ows-room-hotspot__glow {
+  opacity: 0.34;
+  transform: scale(1);
+}
+
+.ows-room-hotspot--failed .ows-room-hotspot__glow {
+  animation: none;
+  opacity: 0.2;
+}
+
+.ows-room-hotspot__motes {
+  position: absolute;
+  inset: -6%;
+  pointer-events: none;
+}
+
+.ows-room-hotspot__mote {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 244, 210, 0.92);
+  box-shadow: 0 0 6px 1.5px rgba(255, 218, 134, 0.72);
+  opacity: 0;
+  animation-name: owsHotspotMote;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  transition: box-shadow 220ms ease;
+}
+
+@keyframes owsHotspotMote {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.75);
+  }
+  25% {
+    opacity: 0.72;
+  }
+  75% {
+    opacity: 0.56;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--hm-dx, 8px), var(--hm-dy, -16px)) scale(1.05);
+  }
+}
+
+.ows-room-hotspot:hover .ows-room-hotspot__mote,
+.ows-room-hotspot:focus-visible .ows-room-hotspot__mote,
+.ows-room-hotspot--hovered .ows-room-hotspot__mote {
+  box-shadow: 0 0 9px 2px rgba(255, 224, 146, 0.92);
+}
+
+.ows-room-hotspot__check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fffcf4;
+  background: rgba(98, 126, 78, 0.84);
+  border: 1px solid rgba(236, 214, 166, 0.85);
+  box-shadow: 0 2px 6px rgba(24, 14, 6, 0.3);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.ows-room-hotspot:hover .ows-room-hotspot__check,
+.ows-room-hotspot:focus-visible .ows-room-hotspot__check,
+.ows-room-hotspot--hovered .ows-room-hotspot__check {
+  opacity: 0.9;
+  transform: scale(1);
+}
+
 .ows-room-traveler__lighting {
   position: absolute;
   inset: 0;
@@ -3807,250 +3953,44 @@ button:disabled {
   -webkit-mask-repeat: no-repeat;
   mask-position: center;
   -webkit-mask-position: center;
-  transition: opacity 220ms ease;
-}
-
-.ows-room-traveler__lighting {
   transition: none;
 }
 
-/* Soften resting prop contrast & saturation so props match the gouache walls, synced to day/dusk/night/rain */
-.ows-room--day .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(56, 38, 22, 0.14)) contrast(0.92) saturate(0.90) brightness(0.95);
-}
-
-.ows-room--dusk .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(48, 26, 12, 0.22)) contrast(0.92) sepia(0.14) saturate(0.95) brightness(0.89);
-}
-
-.ows-room--night .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.38)) contrast(0.90) saturate(0.78) brightness(0.74) hue-rotate(-8deg);
-}
-
-.ows-room--rain.ows-room--day .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(36, 40, 44, 0.18)) contrast(0.90) saturate(0.82) brightness(0.90);
-}
-
-.ows-room--rain.ows-room--dusk .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(38, 28, 20, 0.22)) contrast(0.90) sepia(0.11) saturate(0.86) brightness(0.85);
-}
-
-.ows-room--rain.ows-room--night .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.38)) contrast(0.88) saturate(0.74) brightness(0.70) hue-rotate(-8deg);
-}
-
-/* Directional warm-to-cool side lighting + subtle silhouette shading facing away from the window */
-.ows-room--day .ows-room-prop__lighting,
+/* Directional warm-to-cool side lighting synced to the effective window side */
 .ows-room--day .ows-room-traveler__lighting {
   background:
     linear-gradient(var(--lit-dir, to right), rgba(255, 224, 166, 0.28) 0%, rgba(128, 128, 128, 0) 44%, rgba(44, 52, 74, 0.34) 100%),
     radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 58%, rgba(38, 28, 20, 0.24) 100%);
 }
 
-.ows-room--dusk .ows-room-prop__lighting,
 .ows-room--dusk .ows-room-traveler__lighting {
   background:
     linear-gradient(var(--lit-dir, to right), rgba(255, 182, 112, 0.32) 0%, rgba(128, 128, 128, 0) 44%, rgba(38, 28, 48, 0.38) 100%),
     radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 58%, rgba(34, 22, 16, 0.26) 100%);
 }
 
-.ows-room--night .ows-room-prop__lighting,
 .ows-room--night .ows-room-traveler__lighting {
   background:
     linear-gradient(var(--lit-dir, to right), rgba(178, 204, 255, 0.18) 0%, rgba(128, 128, 128, 0) 44%, rgba(18, 22, 42, 0.44) 100%),
     radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 56%, rgba(16, 20, 38, 0.3) 100%);
 }
 
-.ows-room--rain.ows-room--day .ows-room-prop__lighting,
 .ows-room--rain.ows-room--day .ows-room-traveler__lighting {
   background:
     linear-gradient(var(--lit-dir, to right), rgba(216, 226, 236, 0.16) 0%, rgba(128, 128, 128, 0) 45%, rgba(40, 46, 58, 0.28) 100%),
     radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 58%, rgba(34, 38, 46, 0.22) 100%);
 }
 
-.ows-room--rain.ows-room--dusk .ows-room-prop__lighting,
 .ows-room--rain.ows-room--dusk .ows-room-traveler__lighting {
   background:
     linear-gradient(var(--lit-dir, to right), rgba(228, 178, 134, 0.22) 0%, rgba(128, 128, 128, 0) 45%, rgba(34, 30, 44, 0.34) 100%),
     radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 58%, rgba(30, 24, 22, 0.24) 100%);
 }
 
-.ows-room--rain.ows-room--night .ows-room-prop__lighting,
 .ows-room--rain.ows-room--night .ows-room-traveler__lighting {
   background:
     linear-gradient(var(--lit-dir, to right), rgba(156, 178, 220, 0.14) 0%, rgba(128, 128, 128, 0) 45%, rgba(16, 20, 38, 0.42) 100%),
     radial-gradient(ellipse at 50% 44%, rgba(255, 255, 255, 0) 56%, rgba(16, 20, 38, 0.3) 100%);
-}
-
-/* Three-part grounding: wall-contact occlusion (back wall) + window-directional floor cast + tight base contact line */
-.ows-room-prop__shadow-wall,
-.ows-room-prop__shadow-cast,
-.ows-room-prop__shadow-contact {
-  position: absolute;
-  pointer-events: none;
-  transition: transform 200ms ease, opacity 200ms ease;
-}
-
-.ows-room-prop__shadow-wall {
-  left: -6%;
-  right: -6%;
-  top: 5%;
-  bottom: 1%;
-  border-radius: 18%;
-  filter: blur(11px);
-  background: radial-gradient(
-    ellipse at 50% 56%,
-    rgba(32, 18, 8, 0.44) 0%,
-    rgba(32, 18, 8, 0.22) 56%,
-    rgba(32, 18, 8, 0) 84%
-  );
-}
-
-.ows-room--window-left .ows-room-prop__shadow-wall {
-  transform: translateX(4%);
-}
-
-.ows-room--window-right .ows-room-prop__shadow-wall {
-  transform: translateX(-4%);
-}
-
-.ows-room-prop__shadow-cast {
-  left: -2%;
-  right: -2%;
-  top: calc(100% - 7px);
-  height: clamp(14px, 11%, 28px);
-  border-radius: 50%;
-  transform-origin: 50% 0%;
-  filter: blur(8px);
-  background: radial-gradient(
-    ellipse at 50% 34%,
-    rgba(34, 20, 9, 0.44) 0%,
-    rgba(34, 20, 9, 0.22) 55%,
-    rgba(34, 20, 9, 0) 100%
-  );
-}
-
-.ows-room--window-left .ows-room-prop__shadow-cast {
-  transform: translateX(10%) skewX(38deg) scaleX(1.12);
-}
-
-.ows-room--window-right .ows-room-prop__shadow-cast {
-  transform: translateX(-10%) skewX(-38deg) scaleX(1.12);
-}
-
-.ows-room--night .ows-room-prop__shadow-cast {
-  opacity: 0.48;
-}
-
-.ows-room--rain .ows-room-prop__shadow-cast {
-  opacity: 0.62;
-}
-
-.ows-room--rain.ows-room--night .ows-room-prop__shadow-cast {
-  opacity: 0.38;
-}
-
-.ows-room-prop__shadow-contact {
-  left: 5%;
-  right: 5%;
-  bottom: 0;
-  height: clamp(4px, 2.8%, 9px);
-  border-radius: 50%;
-  transform: translateY(34%);
-  filter: blur(2px);
-  background: radial-gradient(
-    ellipse at 50% 50%,
-    rgba(22, 12, 5, 0.88) 0%,
-    rgba(28, 16, 7, 0.56) 54%,
-    rgba(28, 16, 7, 0) 100%
-  );
-}
-
-/* Smoothly restore full clarity, warm glow & lift on hover / keyboard focus / touch preview */
-.ows-room-prop:hover .ows-room-prop__art,
-.ows-room-prop:focus-visible .ows-room-prop__art,
-.ows-room-prop--hovered .ows-room-prop__art {
-  transform: translateY(-2px);
-  filter: drop-shadow(0 0 6px rgba(255, 214, 140, 0.85)) drop-shadow(0 0 14px rgba(255, 196, 110, 0.45)) brightness(1.06);
-}
-
-.ows-room--day .ows-room-prop:hover .ows-room-prop__art img,
-.ows-room--day .ows-room-prop:focus-visible .ows-room-prop__art img,
-.ows-room--day .ows-room-prop--hovered .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(56, 38, 22, 0.16)) contrast(1) saturate(1) brightness(1);
-}
-
-.ows-room--dusk .ows-room-prop:hover .ows-room-prop__art img,
-.ows-room--dusk .ows-room-prop:focus-visible .ows-room-prop__art img,
-.ows-room--dusk .ows-room-prop--hovered .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(48, 26, 12, 0.24)) contrast(1) sepia(0.08) saturate(1.02) brightness(0.98);
-}
-
-.ows-room--night .ows-room-prop:hover .ows-room-prop__art img,
-.ows-room--night .ows-room-prop:focus-visible .ows-room-prop__art img,
-.ows-room--night .ows-room-prop--hovered .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.36)) contrast(1) saturate(0.92) brightness(0.86) hue-rotate(-6deg);
-}
-
-.ows-room--rain.ows-room--day .ows-room-prop:hover .ows-room-prop__art img,
-.ows-room--rain.ows-room--day .ows-room-prop:focus-visible .ows-room-prop__art img,
-.ows-room--rain.ows-room--day .ows-room-prop--hovered .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(36, 40, 44, 0.18)) contrast(1) saturate(0.94) brightness(0.98);
-}
-
-.ows-room--rain.ows-room--dusk .ows-room-prop:hover .ows-room-prop__art img,
-.ows-room--rain.ows-room--dusk .ows-room-prop:focus-visible .ows-room-prop__art img,
-.ows-room--rain.ows-room--dusk .ows-room-prop--hovered .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(38, 28, 20, 0.22)) contrast(1) sepia(0.06) saturate(0.95) brightness(0.94);
-}
-
-.ows-room--rain.ows-room--night .ows-room-prop:hover .ows-room-prop__art img,
-.ows-room--rain.ows-room--night .ows-room-prop:focus-visible .ows-room-prop__art img,
-.ows-room--rain.ows-room--night .ows-room-prop--hovered .ows-room-prop__art img {
-  filter: drop-shadow(0 1px 0 rgba(16, 20, 36, 0.36)) contrast(1) saturate(0.88) brightness(0.82) hue-rotate(-6deg);
-}
-
-.ows-room-prop:hover .ows-room-prop__lighting,
-.ows-room-prop:focus-visible .ows-room-prop__lighting,
-.ows-room-prop--hovered .ows-room-prop__lighting {
-  opacity: 0.45;
-}
-
-.ows-room-prop:hover .ows-room-prop__shadow-wall,
-.ows-room-prop:focus-visible .ows-room-prop__shadow-wall,
-.ows-room-prop--hovered .ows-room-prop__shadow-wall,
-.ows-room-prop:hover .ows-room-prop__shadow-contact,
-.ows-room-prop:focus-visible .ows-room-prop__shadow-contact,
-.ows-room-prop--hovered .ows-room-prop__shadow-contact {
-  opacity: 0.74;
-}
-
-.ows-room-prop--searched .ows-room-prop__art {
-  opacity: 0.88;
-}
-
-.ows-room-prop--failed .ows-room-prop__art {
-  opacity: 0.72;
-}
-
-.ows-room-prop__check {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: #fffcf4;
-  background: rgba(98, 126, 78, 0.78);
-  border: 1px solid rgba(236, 214, 166, 0.85);
-  box-shadow: 0 2px 6px rgba(24, 14, 6, 0.32);
-  pointer-events: none;
-  opacity: 0.78;
 }
 
 /* Traveler inside apartment rooms: bottom-centered at floor (x, y) with directional cast + tight contact shadow */
@@ -4156,19 +4096,6 @@ button:disabled {
     rgba(28, 16, 7, 0.52) 55%,
     rgba(28, 16, 7, 0) 100%
   );
-}
-
-.ows-room-prop--glow .ows-room-prop__art {
-  animation: owsRoomPropGlow 900ms ease-out;
-}
-
-@keyframes owsRoomPropGlow {
-  0% {
-    filter: drop-shadow(0 0 10px rgba(255, 226, 160, 1)) drop-shadow(0 0 22px rgba(255, 200, 120, 0.8)) brightness(1.12);
-  }
-  100% {
-    filter: drop-shadow(0 0 0 rgba(255, 226, 160, 0)) brightness(1);
-  }
 }
 
 /* Atmosphere wrapper over props & traveler: no z-index/transform/opacity so child blend modes composite with the scene */
@@ -4443,6 +4370,11 @@ button:disabled {
   animation: owsFadeOpacity 160ms ease;
 }
 
+.ows-room-tag--below {
+  transform: translate(-50%, 6px) scale(var(--ui-text-scale));
+  transform-origin: 50% 0;
+}
+
 .ows-room-tag__check {
   color: #557548;
   font-weight: 700;
@@ -4535,20 +4467,18 @@ button:disabled {
 [data-reduce-motion='true'] .ows-room,
 [data-reduce-motion='true'] .ows-room-header,
 [data-reduce-motion='true'] .ows-room-tag,
-[data-reduce-motion='true'] .ows-room-prop--glow .ows-room-prop__art {
+[data-reduce-motion='true'] .ows-room-hotspot__glow,
+[data-reduce-motion='true'] .ows-room-hotspot--glow .ows-room-hotspot__glow {
   animation: none;
 }
 
 [data-reduce-motion='true'] .ows-room-stage,
 [data-reduce-motion='true'] .ows-room-layer,
-[data-reduce-motion='true'] .ows-room-prop__art,
-[data-reduce-motion='true'] .ows-room-prop__art img,
-[data-reduce-motion='true'] .ows-room-prop__lighting,
+[data-reduce-motion='true'] .ows-room-hotspot__glow,
+[data-reduce-motion='true'] .ows-room-hotspot__mote,
+[data-reduce-motion='true'] .ows-room-hotspot__check,
 [data-reduce-motion='true'] .ows-room-traveler__art img,
 [data-reduce-motion='true'] .ows-room-traveler__lighting,
-[data-reduce-motion='true'] .ows-room-prop__shadow-wall,
-[data-reduce-motion='true'] .ows-room-prop__shadow-cast,
-[data-reduce-motion='true'] .ows-room-prop__shadow-contact,
 [data-reduce-motion='true'] .ows-room-beam,
 [data-reduce-motion='true'] .ows-room-wash,
 [data-reduce-motion='true'] .ows-room-weather,
@@ -4573,16 +4503,21 @@ button:disabled {
   transform: skewX(-24deg);
 }
 
-[data-reduce-motion='true'] .ows-room-prop:hover .ows-room-prop__art,
-[data-reduce-motion='true'] .ows-room-prop:focus-visible .ows-room-prop__art,
-[data-reduce-motion='true'] .ows-room-prop--hovered .ows-room-prop__art {
+[data-reduce-motion='true'] .ows-room-hotspot .ows-room-hotspot__glow {
   transform: none;
 }
 
+[data-reduce-motion='true']
+  .ows-room-hotspot:not(.ows-room-hotspot--searched):not(.ows-room-hotspot--failed):not(:hover):not(:focus-visible):not(.ows-room-hotspot--hovered)
+  .ows-room-hotspot__glow {
+  opacity: 0.56;
+}
+
 /* Still, faint dust instead of drifting motes */
-[data-reduce-motion='true'] .ows-room-mote {
+[data-reduce-motion='true'] .ows-room-mote,
+[data-reduce-motion='true'] .ows-room-hotspot__mote {
   animation: none;
-  opacity: 0.35;
+  opacity: 0.4;
 }
 
 /* ───── Safe Dial: an antique-brass combination dial on dark slate steel ───── */

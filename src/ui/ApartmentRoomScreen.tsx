@@ -5,23 +5,19 @@ import { RESOURCE_MAP } from '../game/data/resources.ts';
 import { travelerSpriteSrc, travelerWalkFrames } from '../game/data/media.ts';
 import {
   ROOM_ACTION_POSES,
-  ROOMS,
+  ROOM_ART_H,
+  ROOM_ART_W,
   generateRoomLayout,
-  getRoomProp,
-  isBackWallZone,
   resetRoomTravelerPose,
+  resolveRoomView,
   roomBackLabel,
   roomEntryPoint,
-  roomPropWidth,
   roomSafeArea,
   roomStandTarget,
   roomTravelerScale,
-  ROOM_ART_H,
-  ROOM_ART_W,
   type GeneratedRoomLayout,
-  type PlacedRoomProp,
   type RoomActionPose,
-  type RoomPropDef,
+  type RoomHotspot,
 } from '../game/data/rooms.ts';
 import {
   markStoredRoomPropFailedToday,
@@ -68,8 +64,15 @@ const FOOTSTEP_INTERVAL_MS = 300;
 const ACTION_BEAT_MS = 550;
 const ACTION_REDUCED_BEAT_MS = 140;
 
-/** Parallax depth per layer, in px at full pointer travel (back shell → props → floating dust) */
-const PARALLAX = { shell: 4, props: 7, motes: 10 } as const;
+/** Parallax depth per layer, in px at full pointer travel (painted room + hotspots → foreground traveler → dust) */
+const PARALLAX = { shell: 4, traveler: 7, motes: 10 } as const;
+
+/** Localized subtle shimmer motes hovering softly over each unsearched furniture hotspot */
+const HOTSPOT_MOTES = [
+  { left: 26, top: 34, size: 3, delay: -0.4, duration: 4.8, dx: 8, dy: -16 },
+  { left: 68, top: 28, size: 2.5, delay: -2.1, duration: 5.4, dx: -6, dy: -14 },
+  { left: 48, top: 58, size: 3, delay: -3.6, duration: 4.4, dx: 10, dy: -18 },
+] as const;
 
 interface Mote {
   left: number;
@@ -90,8 +93,7 @@ interface TravelerRoomActor {
 }
 
 interface PuzzleSession {
-  placed: PlacedRoomProp;
-  def: RoomPropDef;
+  hotspot: RoomHotspot;
   key: number;
 }
 
@@ -122,9 +124,11 @@ export interface ApartmentRoomScreenProps {
 }
 
 /**
- * Inside an opened apartment door: the room behind it (a random room type and 3–5 pieces
- * of furniture, remembered until the door re-locks) with the player's traveler walking
- * across the floor to perform each prop's matching pose before launching its mini-game.
+ * Inside an opened apartment door: one of 20 painted furnished rooms (with 50% horizontal
+ * mirroring for 40 unique layouts, remembered until wind re-locks the door), interactive
+ * furniture hotspots with warm radial glow & shimmer motes, and the player's traveler
+ * walking smoothly along the floor strip to strike each object's action pose before
+ * launching its mini-game.
  */
 export default function ApartmentRoomScreen({ floor, doorId, onBack }: ApartmentRoomScreenProps) {
   const reduceMotion = useGameStore((s) => s.reduceMotion);
@@ -166,12 +170,13 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const walkRafRef = useRef<number | null>(null);
   const poseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingPropIdRef = useRef<string | null>(null);
+  const pendingHotspotIdRef = useRef<string | null>(null);
   const travelerPosRef = useRef({ x: entry.x, y: entry.y });
   const puzzleSeqRef = useRef(0);
   const calloutSeqRef = useRef(0);
 
-  const room = ROOMS[layout.roomType];
+  const view = useMemo(() => resolveRoomView(layout), [layout]);
+  const { template, windowSide, light, hotspots } = view;
   const { w: viewW, h: viewH } = useViewport();
   const safe = useMemo(() => roomSafeArea(layout), [layout]);
   const stage = useMemo(() => fitStage(viewW, viewH, ROOM_ART_W, ROOM_ART_H, safe), [viewW, viewH, safe]);
@@ -196,12 +201,11 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
     if (!door) onBack();
   }, [door, onBack]);
 
-  /* Reveal the room once the shell, furniture, and traveler sprites have loaded */
+  /* Reveal the room once the painted room and traveler sprites have loaded */
   useEffect(() => {
     let alive = true;
     const urls = [
-      room.shell,
-      ...layout.props.map((p) => getRoomProp(layout.roomType, p.propId)?.src ?? ''),
+      template.image,
       travelerSpriteSrc(travelerGender, 'idle'),
       travelerSpriteSrc(travelerGender, 'walk'),
       ...travelerWalkFrames(travelerGender),
@@ -221,7 +225,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
     return () => {
       alive = false;
     };
-  }, [room.shell, layout, travelerGender]);
+  }, [template.image, travelerGender]);
 
   const cancelSequence = useCallback(() => {
     if (walkRafRef.current !== null) {
@@ -232,7 +236,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
       clearTimeout(poseTimerRef.current);
       poseTimerRef.current = null;
     }
-    pendingPropIdRef.current = null;
+    pendingHotspotIdRef.current = null;
   }, []);
 
   /* Muffled indoor room tone for the current weather & time of day */
@@ -289,27 +293,27 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
     el.style.setProperty('--room-py', ((e.clientY / viewH - 0.5) * 2).toFixed(3));
   };
 
-  const openPuzzleNow = useCallback((placed: PlacedRoomProp, def: RoomPropDef) => {
+  const openPuzzleNow = useCallback((hotspot: RoomHotspot) => {
     puzzleSeqRef.current += 1;
-    pendingPropIdRef.current = null;
-    setPuzzleSession({ placed, def, key: puzzleSeqRef.current });
+    pendingHotspotIdRef.current = null;
+    setPuzzleSession({ hotspot, key: puzzleSeqRef.current });
   }, []);
 
   const performPoseThenOpen = useCallback(
-    (placed: PlacedRoomProp, def: RoomPropDef, targetX: number, targetY: number, facingRight: boolean, brisk: boolean) => {
+    (hotspot: RoomHotspot, targetX: number, targetY: number, facingRight: boolean, brisk: boolean) => {
       travelerPosRef.current = { x: targetX, y: targetY };
       setTraveler({
         x: targetX,
         y: targetY,
-        pose: def.actionPose,
+        pose: hotspot.actionPose,
         facingRight,
         walkFrame: 0,
       });
-      playPoseBeatSfx(def.actionPose);
+      playPoseBeatSfx(hotspot.actionPose);
       poseTimerRef.current = setTimeout(
         () => {
           poseTimerRef.current = null;
-          openPuzzleNow(placed, def);
+          openPuzzleNow(hotspot);
         },
         brisk ? ACTION_REDUCED_BEAT_MS : ACTION_BEAT_MS,
       );
@@ -317,39 +321,39 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
     [openPuzzleNow],
   );
 
-  const inspectProp = useCallback(
-    (placed: PlacedRoomProp, def: RoomPropDef) => {
+  const inspectHotspot = useCallback(
+    (hotspot: RoomHotspot) => {
       if (leaving || puzzleSession) return;
-      const key = roomPropKey(doorId, def.id);
+      const key = roomPropKey(doorId, hotspot.id);
       if (searchedProps.includes(key)) {
         playClick();
-        setGlowing({ id: def.id, key: Date.now() });
-        pushNotice({ icon: '✓', title: `${def.label} — already searched.`, tone: 'build' });
+        setGlowing({ id: hotspot.id, key: Date.now() });
+        pushNotice({ icon: '✓', title: `${hotspot.label} — already searched.`, tone: 'build' });
         return;
       }
       if (failedPropsToday.includes(key)) {
         playLocked();
-        setGlowing({ id: def.id, key: Date.now() });
-        pushNotice({ icon: '🔒', title: `${def.label} — try again tomorrow.`, tone: 'build' });
+        setGlowing({ id: hotspot.id, key: Date.now() });
+        pushNotice({ icon: '🔒', title: `${hotspot.label} — try again tomorrow.`, tone: 'build' });
         return;
       }
 
-      const target = roomStandTarget(placed, def);
-      /* Second click on the same prop mid-walk (or Reduce Motion) skips briskly into the pose & puzzle */
-      if (reduceMotion || pendingPropIdRef.current === def.id) {
+      const target = roomStandTarget(hotspot);
+      /* Second click on the same furniture mid-walk (or Reduce Motion) skips briskly into the pose & puzzle */
+      if (reduceMotion || pendingHotspotIdRef.current === hotspot.id) {
         cancelSequence();
-        pendingPropIdRef.current = def.id;
-        performPoseThenOpen(placed, def, target.x, target.y, target.facingRight, true);
+        pendingHotspotIdRef.current = hotspot.id;
+        performPoseThenOpen(hotspot, target.x, target.y, target.facingRight, true);
         return;
       }
 
       cancelSequence();
-      pendingPropIdRef.current = def.id;
+      pendingHotspotIdRef.current = hotspot.id;
       const startX = travelerPosRef.current.x;
       const startY = travelerPosRef.current.y;
       const dist = Math.hypot(target.x - startX, target.y - startY);
       if (dist < 0.015) {
-        performPoseThenOpen(placed, def, target.x, target.y, target.facingRight, false);
+        performPoseThenOpen(hotspot, target.x, target.y, target.facingRight, false);
         return;
       }
 
@@ -359,7 +363,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
       let lastStepSound = startTime - FOOTSTEP_INTERVAL_MS * 0.65;
 
       const step = (now: number) => {
-        if (pendingPropIdRef.current !== def.id) return;
+        if (pendingHotspotIdRef.current !== hotspot.id) return;
         const t = Math.min(1, (now - startTime) / durationMs);
         /* Smoothstep easing feels cozy without sluggish stop */
         const ease = t * t * (3 - 2 * t);
@@ -384,7 +388,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
           walkRafRef.current = requestAnimationFrame(step);
         } else {
           walkRafRef.current = null;
-          performPoseThenOpen(placed, def, target.x, target.y, target.facingRight, false);
+          performPoseThenOpen(hotspot, target.x, target.y, target.facingRight, false);
         }
       };
 
@@ -403,16 +407,20 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
     ],
   );
 
-  const spawnCallout = useCallback((placed: PlacedRoomProp, text: string) => {
-    if (!text) return;
-    const id = ++calloutSeqRef.current;
-    const x = Math.min(82, Math.max(18, ((stage.x + placed.x * stage.width) / viewW) * 100));
-    const y = Math.min(68, Math.max(18, ((stage.y + (placed.y - placed.scale) * stage.height) / viewH) * 100));
-    setCallouts((curr) => [...curr, { id, text, tone: 'reward', x, y }]);
-    setTimeout(() => {
-      setCallouts((curr) => curr.filter((c) => c.id !== id));
-    }, 1500);
-  }, [stage, viewW, viewH]);
+  const spawnCallout = useCallback(
+    (hotspot: RoomHotspot, text: string) => {
+      if (!text) return;
+      const id = ++calloutSeqRef.current;
+      const cx = hotspot.x + hotspot.w / 2;
+      const x = Math.min(82, Math.max(18, ((stage.x + cx * stage.width) / viewW) * 100));
+      const y = Math.min(68, Math.max(18, ((stage.y + hotspot.y * stage.height) / viewH) * 100));
+      setCallouts((curr) => [...curr, { id, text, tone: 'reward', x, y }]);
+      setTimeout(() => {
+        setCallouts((curr) => curr.filter((c) => c.id !== id));
+      }, 1500);
+    },
+    [stage, viewW, viewH],
+  );
 
   const closePuzzle = useCallback(() => {
     cancelSequence();
@@ -427,27 +435,27 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
       setPuzzleSession(null);
       setTraveler(resetRoomTravelerPose);
       if (!session) return;
-      const { placed, def } = session;
-      const key = roomPropKey(doorId, def.id);
+      const { hotspot } = session;
+      const key = roomPropKey(doorId, hotspot.id);
       if (result.outcome === 'win') {
         if (searchedProps.includes(key)) return;
-        setSearchedProps(markStoredRoomPropSearched(doorId, def.id).searchedRoomProps);
+        setSearchedProps(markStoredRoomPropSearched(doorId, hotspot.id).searchedRoomProps);
         const store = useGameStore.getState();
-        useGameStore.setState({ resources: addResources(store.resources, def.reward) });
+        useGameStore.setState({ resources: addResources(store.resources, hotspot.reward) });
         store._save();
-        const rewardLine = formatRewardCallout(def.reward);
-        spawnCallout(placed, rewardLine);
-        const firstId = Object.keys(def.reward)[0] as keyof typeof RESOURCE_MAP | undefined;
+        const rewardLine = formatRewardCallout(hotspot.reward);
+        spawnCallout(hotspot, rewardLine);
+        const firstId = Object.keys(hotspot.reward)[0] as keyof typeof RESOURCE_MAP | undefined;
         pushNotice({
           icon: (firstId && RESOURCE_MAP[firstId]?.emoji) || '🔎',
-          title: rewardLine ? `${def.label} — ${rewardLine}` : `${def.label} searched!`,
+          title: rewardLine ? `${hotspot.label} — ${rewardLine}` : `${hotspot.label} searched!`,
           tone: 'unlock',
         });
         return;
       }
       if (result.outcome === 'loss') {
-        setFailedPropsToday(markStoredRoomPropFailedToday(doorId, def.id).failedRoomPropsToday);
-        pushNotice({ icon: '🔒', title: `${def.label} — try again tomorrow.`, tone: 'build' });
+        setFailedPropsToday(markStoredRoomPropFailedToday(doorId, hotspot.id).failedRoomPropsToday);
+        pushNotice({ icon: '🔒', title: `${hotspot.label} — try again tomorrow.`, tone: 'build' });
       }
     },
     [cancelSequence, puzzleSession, doorId, searchedProps, spawnCallout, pushNotice],
@@ -458,17 +466,13 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
       ? {}
       : { transform: `translate3d(calc(var(--room-px, 0) * ${-depth}px), calc(var(--room-py, 0) * ${-depth * 0.4}px), 0)` };
 
-  const title = door ? `${door.label} · ${room.name}` : room.name;
-  const hoveredPlaced = hovered ? layout.props.find((p) => p.propId === hovered) : undefined;
-  const hoveredDef = hoveredPlaced ? getRoomProp(layout.roomType, hoveredPlaced.propId) : undefined;
-  const hoveredKey = hoveredDef ? roomPropKey(doorId, hoveredDef.id) : '';
-  const hoveredSearched = Boolean(hoveredDef && searchedProps.includes(hoveredKey));
-  const hoveredFailed = Boolean(hoveredDef && !hoveredSearched && failedPropsToday.includes(hoveredKey));
+  const title = door ? `${door.label} · ${template.name}` : template.name;
+  const hoveredHotspot = hovered ? hotspots.find((h) => h.id === hovered) : undefined;
+  const hoveredKey = hoveredHotspot ? roomPropKey(doorId, hoveredHotspot.id) : '';
+  const hoveredSearched = Boolean(hoveredHotspot && searchedProps.includes(hoveredKey));
+  const hoveredFailed = Boolean(hoveredHotspot && !hoveredSearched && failedPropsToday.includes(hoveredKey));
 
-  const travelerHeight = roomTravelerScale(
-    traveler.y,
-    traveler.pose,
-  );
+  const travelerHeight = roomTravelerScale(traveler.y, traveler.pose);
   const travelerSrc =
     traveler.pose === 'walk' && !reduceMotion
       ? travelerWalkFrames(travelerGender)[traveler.walkFrame]
@@ -477,7 +481,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
   return (
     <div
       ref={rootRef}
-      className={`ows-room ows-room--${dayPhase} ows-room--${weather} ows-room--window-${room.windowSide}`}
+      className={`ows-room ows-room--${dayPhase} ows-room--${weather} ows-room--window-${windowSide}`}
       style={{
         opacity: leaving ? 0 : 1,
         transition: reduceMotion ? undefined : `opacity ${EXIT_FADE_MS}ms ease`,
@@ -489,15 +493,16 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
     >
       {showFill && (
         <img
-          src={room.shell}
+          src={template.image}
           alt=""
           aria-hidden="true"
           draggable={false}
           className="ows-room-fill"
+          style={layout.mirrored ? { transform: 'scaleX(-1)' } : undefined}
         />
       )}
 
-      {/* The 1376×768 room stage — shell, furniture, traveler and light share its coordinates */}
+      {/* The 1376×768 room stage — painted room, hotspots, traveler and light share its coordinates */}
       <div
         className={`ows-room-stage ${ready ? 'ows-room-stage--ready' : ''} ${featherClass}`}
         style={{
@@ -508,87 +513,101 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
         }}
       >
         <div className="ows-room-layer ows-room-layer--shell" style={layerStyle(PARALLAX.shell)}>
-          <img src={room.shell} alt="" draggable={false} className="ows-room-shell" />
+          <img
+            src={template.image}
+            alt=""
+            draggable={false}
+            className="ows-room-shell"
+            style={layout.mirrored ? { transform: 'scaleX(-1)' } : undefined}
+          />
         </div>
 
-        <div className="ows-room-layer ows-room-layer--props" style={layerStyle(PARALLAX.props)}>
-          {layout.props.map((p) => {
-            const def = getRoomProp(layout.roomType, p.propId);
-            if (!def) return null;
-            const key = roomPropKey(doorId, p.propId);
+        {/* Interactive furniture hotspots locked to the painted room layer */}
+        <div className="ows-room-layer ows-room-layer--hotspots" style={layerStyle(PARALLAX.shell)}>
+          {hotspots.map((h, idx) => {
+            const key = roomPropKey(doorId, h.id);
             const isSearched = searchedProps.includes(key);
             const isFailed = !isSearched && failedPropsToday.includes(key);
-            const isBackWall = isBackWallZone(layout.roomType, p.zoneId);
-            const isHovered = hovered === p.propId;
-            const w = roomPropWidth(def, p.scale);
-            const maskStyle: CSSProperties = {
-              maskImage: `url("${def.src}")`,
-              WebkitMaskImage: `url("${def.src}")`,
-              transform: p.flipX ? 'scaleX(-1)' : undefined,
-            };
+            const isHovered = hovered === h.id;
             return (
               <button
-                key={glowing?.id === p.propId ? `${p.propId}-${glowing.key}` : p.propId}
+                key={glowing?.id === h.id ? `${h.id}-${glowing.key}` : h.id}
                 type="button"
-                className={`ows-room-prop ${isBackWall ? 'ows-room-prop--backwall' : ''} ${
-                  p.flipX ? 'ows-room-prop--flipped' : ''
-                } ${isHovered ? 'ows-room-prop--hovered' : ''} ${
-                  glowing?.id === p.propId ? 'ows-room-prop--glow' : ''
-                } ${isSearched ? 'ows-room-prop--searched' : ''} ${
-                  isFailed ? 'ows-room-prop--failed' : ''
+                className={`ows-room-hotspot ${isHovered ? 'ows-room-hotspot--hovered' : ''} ${
+                  glowing?.id === h.id ? 'ows-room-hotspot--glow' : ''
+                } ${isSearched ? 'ows-room-hotspot--searched' : ''} ${
+                  isFailed ? 'ows-room-hotspot--failed' : ''
                 }`}
-                aria-label={isSearched ? `${def.label} (already searched)` : def.label}
+                aria-label={
+                  isSearched ? `${h.label} (Searched)` : isFailed ? `${h.label} (Try again tomorrow)` : h.label
+                }
                 style={{
-                  left: `${(p.x - w / 2) * 100}%`,
-                  top: `${(p.y - p.scale) * 100}%`,
-                  width: `${w * 100}%`,
-                  height: `${p.scale * 100}%`,
-                  zIndex: Math.round(p.y * 1000),
+                  left: `${h.x * 100}%`,
+                  top: `${h.y * 100}%`,
+                  width: `${h.w * 100}%`,
+                  height: `${h.h * 100}%`,
                 }}
                 onPointerDown={(e) => {
                   isTouchRef.current = e.pointerType === 'touch';
                 }}
                 onMouseEnter={() => {
                   playHover();
-                  setHovered(p.propId);
+                  setHovered(h.id);
                 }}
-                onMouseLeave={() => setHovered((h) => (h === p.propId ? null : h))}
-                onFocus={() => setHovered(p.propId)}
-                onBlur={() => setHovered((h) => (h === p.propId ? null : h))}
+                onMouseLeave={() => setHovered((curr) => (curr === h.id ? null : curr))}
+                onFocus={() => setHovered(h.id)}
+                onBlur={() => setHovered((curr) => (curr === h.id ? null : curr))}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (isTouchRef.current && hovered !== p.propId) {
+                  if (isTouchRef.current && hovered !== h.id) {
                     isTouchRef.current = false;
                     playHover();
-                    setHovered(p.propId);
+                    setHovered(h.id);
                     return;
                   }
                   isTouchRef.current = false;
-                  inspectProp(p, def);
+                  inspectHotspot(h);
                 }}
               >
-                {isBackWall && <span className="ows-room-prop__shadow-wall" aria-hidden="true" />}
-                <span className="ows-room-prop__shadow-cast" aria-hidden="true" />
-                <span className="ows-room-prop__shadow-contact" aria-hidden="true" />
-                <span className="ows-room-prop__art">
-                  <img
-                    src={def.src}
-                    alt=""
-                    draggable={false}
-                    style={p.flipX ? { transform: 'scaleX(-1)' } : undefined}
-                  />
-                  <span className="ows-room-prop__lighting" aria-hidden="true" style={maskStyle} />
-                </span>
+                <span
+                  className="ows-room-hotspot__glow"
+                  style={{ animationDelay: `${-(idx * 1.15)}s` }}
+                  aria-hidden="true"
+                />
+                {!isSearched && !isFailed && (
+                  <span className="ows-room-hotspot__motes" aria-hidden="true">
+                    {HOTSPOT_MOTES.map((m, mi) => (
+                      <span
+                        key={mi}
+                        className="ows-room-hotspot__mote"
+                        style={
+                          {
+                            left: `${m.left}%`,
+                            top: `${m.top}%`,
+                            width: `${m.size}px`,
+                            height: `${m.size}px`,
+                            animationDelay: `${m.delay - idx * 0.8}s`,
+                            animationDuration: `${m.duration}s`,
+                            '--hm-dx': `${m.dx}px`,
+                            '--hm-dy': `${m.dy}px`,
+                          } as CSSProperties
+                        }
+                      />
+                    ))}
+                  </span>
+                )}
                 {isSearched && (
-                  <span className="ows-room-prop__check" aria-hidden="true">
+                  <span className="ows-room-hotspot__check" aria-hidden="true">
                     ✓
                   </span>
                 )}
               </button>
             );
           })}
+        </div>
 
-          {/* Player's chosen traveler, keyed by pose so sprite + height swap atomically without a stretched frame */}
+        {/* Grounded traveler on the clear front floor strip — non-blocking so furniture stays clickable */}
+        <div className="ows-room-layer ows-room-layer--traveler" style={layerStyle(PARALLAX.traveler)}>
           <div
             key={traveler.pose}
             className={`ows-room-traveler ${traveler.facingRight ? '' : 'ows-room-traveler--flipped'}`}
@@ -622,11 +641,11 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
           </div>
         </div>
 
-        {/* Atmosphere over props & traveler: time-of-day wash, weather tint, angled sunbeams, dust motes & vignette */}
+        {/* Atmosphere over room & traveler: time-of-day wash, weather tint, angled sunbeams, dust motes & vignette */}
         <div className="ows-room-atmosphere" aria-hidden="true">
           <div className="ows-room-wash" />
           <div className="ows-room-weather" />
-          <div className={`ows-room-sunbeams ows-room-sunbeams--${room.windowSide}`}>
+          <div className={`ows-room-sunbeams ows-room-sunbeams--${windowSide}`}>
             <span className="ows-room-beam ows-room-beam--1" />
             <span className="ows-room-beam ows-room-beam--2" />
             <span className="ows-room-beam ows-room-beam--3" />
@@ -635,10 +654,10 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
             <div
               className="ows-room-light"
               style={{
-                left: `${room.light.x * 100}%`,
-                top: `${room.light.y * 100}%`,
-                width: `${room.light.w * 100}%`,
-                height: `${room.light.h * 100}%`,
+                left: `${light.x * 100}%`,
+                top: `${light.y * 100}%`,
+                width: `${light.w * 100}%`,
+                height: `${light.h * 100}%`,
               }}
             >
               {motes.map((m, i) => (
@@ -664,14 +683,21 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
           <div className="ows-room-vignette" />
         </div>
 
-        {hoveredPlaced && hoveredDef && (
-          <div className="ows-room-layer ows-room-layer--labels" style={layerStyle(PARALLAX.props)} aria-hidden="true">
+        {hoveredHotspot && (
+          <div className="ows-room-layer ows-room-layer--labels" style={layerStyle(PARALLAX.shell)} aria-hidden="true">
             <span
-              className="ows-room-tag"
-              style={{ left: `${hoveredPlaced.x * 100}%`, top: `${(hoveredPlaced.y - hoveredPlaced.scale) * 100}%` }}
+              className={`ows-room-tag ${hoveredHotspot.y < 0.15 ? 'ows-room-tag--below' : ''}`}
+              style={{
+                left: `${Math.min(88, Math.max(12, (hoveredHotspot.x + hoveredHotspot.w / 2) * 100))}%`,
+                top: `${
+                  (hoveredHotspot.y < 0.15
+                    ? Math.min(0.84, hoveredHotspot.y + Math.min(0.08, hoveredHotspot.h * 0.22))
+                    : hoveredHotspot.y) * 100
+                }%`,
+              }}
             >
-              <span>{hoveredDef.label}</span>
-              {hoveredSearched && <span className="ows-room-tag__check">✓</span>}
+              <span>{hoveredHotspot.label}</span>
+              {hoveredSearched && <span className="ows-room-tag__check">✓ Searched</span>}
               {hoveredFailed && <span className="ows-room-tag__lock">· Tomorrow</span>}
             </span>
           </div>
@@ -690,81 +716,81 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
 
       {bannerVisible && (
         <div className="ows-room-banner" aria-hidden="true">
-          <span className="ows-room-banner__title">{door ? door.label : room.name}</span>
+          <span className="ows-room-banner__title">{door ? door.label : template.name}</span>
           {door && (
             <>
               <span className="ows-room-banner__rule" />
-              <span className="ows-room-banner__sub">{room.name}</span>
+              <span className="ows-room-banner__sub">{template.name}</span>
             </>
           )}
         </div>
       )}
 
-      {puzzleSession?.def.puzzle === 'connect-wires' && (
+      {puzzleSession?.hotspot.puzzle === 'connect-wires' && (
         <ConnectWiresGame
-          key={`${puzzleSession.def.id}-${puzzleSession.key}`}
+          key={`${puzzleSession.hotspot.id}-${puzzleSession.key}`}
           mode={selectedMode}
-          title={puzzleSession.def.label}
+          title={puzzleSession.hotspot.label}
           allowRetryOnLoss={false}
           onComplete={onPuzzleComplete}
           onCancel={closePuzzle}
         />
       )}
-      {puzzleSession?.def.puzzle === 'tic-tac-toe' && (
+      {puzzleSession?.hotspot.puzzle === 'tic-tac-toe' && (
         <TicTacToeGame
-          key={`${puzzleSession.def.id}-${puzzleSession.key}`}
+          key={`${puzzleSession.hotspot.id}-${puzzleSession.key}`}
           mode={selectedMode}
-          title={puzzleSession.def.label}
+          title={puzzleSession.hotspot.label}
           allowRetryOnLoss={false}
           onComplete={onPuzzleComplete}
           onCancel={closePuzzle}
         />
       )}
-      {puzzleSession?.def.puzzle === 'dots-and-lines' && (
+      {puzzleSession?.hotspot.puzzle === 'dots-and-lines' && (
         <DotsAndBoxesGame
-          key={`${puzzleSession.def.id}-${puzzleSession.key}`}
+          key={`${puzzleSession.hotspot.id}-${puzzleSession.key}`}
           mode={selectedMode}
-          title={puzzleSession.def.label}
+          title={puzzleSession.hotspot.label}
           allowRetryOnLoss={false}
           onComplete={onPuzzleComplete}
           onCancel={closePuzzle}
         />
       )}
-      {puzzleSession?.def.puzzle === 'jigsaw' && (
+      {puzzleSession?.hotspot.puzzle === 'jigsaw' && (
         <JigsawGame
-          key={`${puzzleSession.def.id}-${puzzleSession.key}`}
+          key={`${puzzleSession.hotspot.id}-${puzzleSession.key}`}
           mode={selectedMode}
-          title={puzzleSession.def.label}
+          title={puzzleSession.hotspot.label}
           allowRetryOnLoss={false}
           onComplete={onPuzzleComplete}
           onCancel={closePuzzle}
         />
       )}
-      {puzzleSession?.def.puzzle === 'find-the-object' && (
+      {puzzleSession?.hotspot.puzzle === 'find-the-object' && (
         <FindTheObjectGame
-          key={`${puzzleSession.def.id}-${puzzleSession.key}`}
+          key={`${puzzleSession.hotspot.id}-${puzzleSession.key}`}
           mode={selectedMode}
-          title={puzzleSession.def.label}
+          title={puzzleSession.hotspot.label}
           allowRetryOnLoss={false}
           onComplete={onPuzzleComplete}
           onCancel={closePuzzle}
         />
       )}
-      {puzzleSession?.def.puzzle === 'safe-dial' && (
+      {puzzleSession?.hotspot.puzzle === 'safe-dial' && (
         <SafeDialGame
-          key={`${puzzleSession.def.id}-${puzzleSession.key}`}
+          key={`${puzzleSession.hotspot.id}-${puzzleSession.key}`}
           mode={selectedMode}
-          title={puzzleSession.def.label}
+          title={puzzleSession.hotspot.label}
           allowRetryOnLoss={false}
           onComplete={onPuzzleComplete}
           onCancel={closePuzzle}
         />
       )}
-      {puzzleSession?.def.puzzle === 'hit-the-nail' && (
+      {puzzleSession?.hotspot.puzzle === 'hit-the-nail' && (
         <HitTheNailGame
-          key={`${puzzleSession.def.id}-${puzzleSession.key}`}
+          key={`${puzzleSession.hotspot.id}-${puzzleSession.key}`}
           mode={selectedMode}
-          title={puzzleSession.def.label}
+          title={puzzleSession.hotspot.label}
           allowRetryOnLoss={false}
           onComplete={onPuzzleComplete}
           onCancel={closePuzzle}

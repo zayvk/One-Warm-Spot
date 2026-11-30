@@ -1,6 +1,7 @@
-/* ───── Apartment room interiors: room types, curated anchor zones & a random layout generator (pure) ───── */
+/* ───── Apartment room interiors: 20 painted room templates, horizontal mirroring & helpers (pure) ───── */
 
 import { assetUrl } from '../engine/assetUrl.ts';
+import type { StageSafeArea } from '../engine/stageFit.ts';
 import type { ResourceId } from '../types/game.ts';
 import type { DownstairsFloorId } from './floors.ts';
 
@@ -9,10 +10,41 @@ export type RoomRng = () => number;
 
 export type RoomType = 'bedroom' | 'kitchen' | 'living' | 'study';
 
-/** Action pose performed by the traveler right before inspecting a room prop */
+export const ROOM_TYPES: readonly RoomType[] = ['bedroom', 'kitchen', 'living', 'study'];
+
+export const ROOM_NAMES: Record<RoomType, string> = {
+  bedroom: 'Bedroom',
+  kitchen: 'Kitchen',
+  living: 'Living Room',
+  study: 'Study',
+};
+
+export type RoomVariantId =
+  | 'bedroom-1'
+  | 'bedroom-2'
+  | 'bedroom-3'
+  | 'bedroom-4'
+  | 'bedroom-5'
+  | 'kitchen-1'
+  | 'kitchen-2'
+  | 'kitchen-3'
+  | 'kitchen-4'
+  | 'kitchen-5'
+  | 'living-1'
+  | 'living-2'
+  | 'living-3'
+  | 'living-4'
+  | 'living-5'
+  | 'study-1'
+  | 'study-2'
+  | 'study-3'
+  | 'study-4'
+  | 'study-5';
+
+/** Action pose performed by the traveler right before inspecting a room hotspot */
 export type RoomActionPose = 'peek' | 'search' | 'reach' | 'fix';
 
-/** Mini-game wired to a room prop (covers all 7 puzzles across the 20 props) */
+/** Mini-game wired to a room hotspot (covers all 7 puzzles across the 20 rooms) */
 export type RoomPuzzleId =
   | 'connect-wires'
   | 'tic-tac-toe'
@@ -34,12 +66,12 @@ export const ROOM_PUZZLE_IDS: readonly RoomPuzzleId[] = [
 
 export const ROOM_ACTION_POSES: readonly RoomActionPose[] = ['peek', 'search', 'reach', 'fix'];
 
-/** Where in a room a prop may stand */
-export type AnchorZoneType = 'back-wall' | 'side-wall' | 'mid-floor' | 'corner';
-
-/** Room shells and props are painted for the same 1376×768 stage as the floors */
+/** Painted room interiors share the 1376×768 stage as the floors */
 export const ROOM_ART_W = 1376;
 export const ROOM_ART_H = 768;
+
+/** Grounded front floor strip Y position (stage fraction) */
+export const ROOM_FLOOR_Y = 0.87;
 
 /** Anatomical height multipliers calibrated so crouching/kneeling heads & packs stay proportional */
 export const ROOM_POSE_HEIGHT_SCALE: Record<'idle' | 'walk' | RoomActionPose, number> = {
@@ -59,18 +91,25 @@ export const ROOM_FLOOR_BOUNDS = {
   yMax: 0.955,
 } as const;
 
-export interface RoomPropDef {
+export interface RoomLightRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface RoomHotspot {
   id: string;
-  /** Player-facing name (hover tag, toasts) */
+  /** Player-facing name (hover tag, mini-game title, toasts) */
   label: string;
-  src: string;
-  /** Image width ÷ height */
-  aspect: number;
-  /** Height as a fraction of the stage height when standing against the back wall */
-  baseScale: number;
-  allowFlip: boolean;
-  zones: readonly AnchorZoneType[];
-  /** Pose the traveler strikes upon walking up to this prop */
+  /** Normalized bounding box [0..1] in the unmirrored painting */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Normalized X along the clear front floor strip where the traveler stops */
+  standX: number;
+  /** Pose the traveler strikes upon walking up to this furniture */
   actionPose: RoomActionPose;
   /** Scavenging mini-game launched after the pose beat */
   puzzle: RoomPuzzleId;
@@ -78,443 +117,623 @@ export interface RoomPropDef {
   reward: Partial<Record<ResourceId, number>>;
 }
 
-export interface AnchorZone {
-  id: string;
-  type: AnchorZoneType;
-  /** Bottom-centre foot point, normalized to the stage */
-  x: number;
-  y: number;
-  /** Perspective: 1 at the back wall, a little larger toward the viewer */
-  depthScale: number;
-  /** Random nudge: x in ±`x`, y in [yMin, yMax] */
-  jitter: { x: number; yMin: number; yMax: number };
-  /** Tallest prop (stage-height fraction) allowed here — keeps windows and radiators clear */
-  maxHeight?: number;
-}
-
-export interface RoomDef {
-  type: RoomType;
+export interface RoomTemplate {
+  variantId: RoomVariantId;
+  roomType: RoomType;
+  /** Player-facing room type name (banner, header) */
   name: string;
-  shell: string;
-  /** Which side of the painted shell has the sunlit window */
+  image: string;
+  /** Which side of the unmirrored painting has the sunlit window */
   windowSide: 'left' | 'right';
-  /** Where the window light falls, for the drifting dust motes (stage fractions) */
-  light: { x: number; y: number; w: number; h: number };
-  props: readonly RoomPropDef[];
-  zones: readonly AnchorZone[];
-}
-
-export interface PlacedRoomProp {
-  propId: string;
-  zoneId: string;
-  /** Bottom-centre foot point, normalized to the stage */
-  x: number;
-  y: number;
-  /** Rendered height as a fraction of the stage height */
-  scale: number;
-  flipX: boolean;
+  /** Where the window light falls in the unmirrored painting, for drifting dust motes */
+  light: RoomLightRect;
+  /** 4–5 clickable furniture hotspots aligned to this painting */
+  hotspots: readonly RoomHotspot[];
 }
 
 export interface GeneratedRoomLayout {
   doorId: string;
   roomType: RoomType;
-  /** Back to front (ascending foot `y`) */
-  props: PlacedRoomProp[];
+  variantId: RoomVariantId;
+  mirrored: boolean;
 }
 
-export const MIN_ROOM_PROPS = 3;
-export const MAX_ROOM_PROPS = 5;
+export interface EffectiveRoomView {
+  template: RoomTemplate;
+  windowSide: 'left' | 'right';
+  light: RoomLightRect;
+  hotspots: readonly RoomHotspot[];
+}
 
-const PROP_DIR = '/source/props/rooms';
-const prop = (
-  room: string,
+export const MIN_ROOM_HOTSPOTS = 4;
+export const MAX_ROOM_HOTSPOTS = 5;
+
+const roundCoord = (n: number): number => Math.round(n * 1000) / 1000;
+
+const hotspot = (
   id: string,
   label: string,
+  x: number,
+  y: number,
   w: number,
   h: number,
-  baseScale: number,
-  zones: readonly AnchorZoneType[],
+  standX: number,
   actionPose: RoomActionPose,
   puzzle: RoomPuzzleId,
   reward: Partial<Record<ResourceId, number>>,
-  allowFlip = true,
-): RoomPropDef => ({
+): RoomHotspot => ({
   id,
   label,
-  src: assetUrl(`${PROP_DIR}/prop-${room}-${id}.webp`),
-  aspect: w / h,
-  baseScale,
-  allowFlip,
-  zones,
+  x,
+  y,
+  w,
+  h,
+  standX,
   actionPose,
   puzzle,
   reward,
 });
 
-/**
- * The five standard spots every shell shares (back wall left / centre / right, side
- * walls at mid depth, the middle of the floor, two foreground corners), measured per
- * painting from its floor line (`fl`) and back-wall edges.
- */
-function zonesFor(o: {
-  fl: number;
-  wallL: number;
-  wallR: number;
-  leftMax?: number;
-  rightMax?: number;
-  rightX?: number;
-}): AnchorZone[] {
-  const backY = o.fl + 0.016;
-  const back = { x: 0.018, yMin: 0, yMax: 0.008 };
-  const floor = { x: 0.025, yMin: -0.008, yMax: 0.008 };
-  return [
-    { id: 'back-left', type: 'back-wall', x: o.wallL + 0.11, y: backY, depthScale: 1, jitter: back },
-    { id: 'back-center', type: 'back-wall', x: (o.wallL + o.wallR) / 2, y: backY, depthScale: 1, jitter: back },
-    { id: 'back-right', type: 'back-wall', x: o.wallR - 0.11, y: backY, depthScale: 1, jitter: back },
-    { id: 'left-mid', type: 'side-wall', x: 0.15, y: 0.818, depthScale: 1.15, jitter: floor, maxHeight: o.leftMax },
-    { id: 'right-mid', type: 'side-wall', x: o.rightX ?? 0.85, y: 0.818, depthScale: 1.15, jitter: floor, maxHeight: o.rightMax },
-    { id: 'center-floor', type: 'mid-floor', x: 0.5, y: 0.87, depthScale: 1.2, jitter: { x: 0.04, yMin: -0.01, yMax: 0.01 }, maxHeight: 0.3 },
-    { id: 'front-left', type: 'corner', x: 0.16, y: 0.955, depthScale: 1.3, jitter: floor, maxHeight: 0.33 },
-    { id: 'front-right', type: 'corner', x: 0.84, y: 0.955, depthScale: 1.3, jitter: floor, maxHeight: 0.33 },
-  ];
-}
+const template = (
+  variantId: RoomVariantId,
+  roomType: RoomType,
+  windowSide: 'left' | 'right',
+  light: RoomLightRect,
+  hotspots: readonly RoomHotspot[],
+): RoomTemplate => ({
+  variantId,
+  roomType,
+  name: ROOM_NAMES[roomType],
+  image: assetUrl(`/source/rooms/room-${variantId}.webp`),
+  windowSide,
+  light,
+  hotspots,
+});
 
-export const ROOMS: Record<RoomType, RoomDef> = {
-  bedroom: {
-    type: 'bedroom',
-    name: 'Bedroom',
-    shell: assetUrl('/source/rooms/room-bedroom-shell.webp'),
-    windowSide: 'left',
-    light: { x: 0.12, y: 0.12, w: 0.42, h: 0.62 },
-    /* Window on the left wall (sill ~0.62): only low pieces stand under it */
-    zones: zonesFor({ fl: 0.725, wallL: 0.235, wallR: 0.79, leftMax: 0.24 }),
-    props: [
-      prop('bedroom', 'bed', 'Iron Bed', 640, 455, 0.26, ['back-wall', 'side-wall'], 'search', 'find-the-object', {
-        cloth: 2,
-        seeds: 1,
-      }),
-      prop('bedroom', 'wardrobe', 'Old Wardrobe', 378, 640, 0.46, ['back-wall', 'side-wall'], 'reach', 'safe-dial', {
-        cloth: 2,
-        timber: 1,
-      }),
-      prop(
-        'bedroom',
-        'nightstand',
-        'Bedside Table',
-        430,
-        640,
-        0.16,
-        ['back-wall', 'side-wall', 'corner'],
-        'peek',
-        'jigsaw',
-        { cloth: 1, seeds: 1, scrap: 1 },
-      ),
-      prop('bedroom', 'dresser', 'Chest of Drawers', 556, 640, 0.3, ['back-wall', 'side-wall'], 'reach', 'hit-the-nail', {
-        timber: 2,
-        cloth: 1,
-      }),
-      prop(
-        'bedroom',
-        'suitcase',
-        'Battered Suitcase',
-        640,
-        405,
-        0.11,
-        ['mid-floor', 'corner', 'side-wall'],
-        'search',
-        'find-the-object',
-        { cloth: 2, scrap: 1 },
-      ),
-    ],
-  },
-  kitchen: {
-    type: 'kitchen',
-    name: 'Kitchen',
-    shell: assetUrl('/source/rooms/room-kitchen-shell.webp'),
-    windowSide: 'right',
-    light: { x: 0.5, y: 0.1, w: 0.42, h: 0.6 },
-    /* Window on the right wall (sill ~0.6) */
-    zones: zonesFor({ fl: 0.74, wallL: 0.215, wallR: 0.785, rightMax: 0.26 }),
-    props: [
-      prop('kitchen', 'stove', 'Old Stove', 532, 640, 0.27, ['back-wall', 'side-wall'], 'fix', 'connect-wires', {
-        scrap: 2,
-        food: 1,
-      }),
-      prop('kitchen', 'cupboard', 'Kitchen Cupboard', 640, 467, 0.22, ['back-wall', 'side-wall'], 'fix', 'hit-the-nail', {
-        timber: 2,
-        food: 1,
-      }),
-      prop('kitchen', 'pantry', 'Tall Pantry', 348, 640, 0.43, ['back-wall', 'side-wall'], 'reach', 'jigsaw', {
-        food: 2,
-        water: 1,
-      }),
-      prop('kitchen', 'fridge', 'Rusty Fridge', 407, 640, 0.38, ['back-wall', 'side-wall'], 'reach', 'connect-wires', {
-        food: 2,
-        water: 1,
-      }),
-      prop('kitchen', 'table', 'Kitchen Table', 640, 531, 0.21, ['mid-floor', 'corner'], 'search', 'dots-and-lines', {
-        food: 2,
-        timber: 1,
-      }),
-    ],
-  },
-  living: {
-    type: 'living',
-    name: 'Living Room',
-    shell: assetUrl('/source/rooms/room-living-shell.webp'),
-    windowSide: 'left',
-    light: { x: 0.1, y: 0.14, w: 0.46, h: 0.64 },
-    /* Window on the left wall (sill ~0.72); radiator on the right wall */
-    zones: zonesFor({ fl: 0.718, wallL: 0.265, wallR: 0.81, leftMax: 0.17, rightMax: 0.3, rightX: 0.8 }),
-    props: [
-      prop('living', 'sofa', 'Worn Sofa', 640, 382, 0.21, ['back-wall', 'mid-floor'], 'search', 'find-the-object', {
-        cloth: 2,
-        timber: 1,
-      }),
-      prop('living', 'table', 'Coffee Table', 640, 357, 0.11, ['mid-floor', 'corner'], 'search', 'find-the-object', {
-        food: 1,
-        cloth: 1,
-      }),
-      prop(
-        'living',
-        'tv',
-        'Old Television',
-        481,
-        640,
-        0.29,
-        ['back-wall', 'side-wall', 'corner'],
-        'fix',
-        'connect-wires',
-        { scrap: 3 },
-        false,
-      ),
-      prop('living', 'armchair', 'Armchair', 640, 630, 0.23, ['side-wall', 'corner', 'mid-floor'], 'search', 'dots-and-lines', {
-        cloth: 2,
-        seeds: 1,
-      }),
-      prop('living', 'sideboard', 'Sideboard', 640, 519, 0.24, ['back-wall', 'side-wall'], 'fix', 'hit-the-nail', {
-        timber: 2,
-        scrap: 1,
-      }),
-    ],
-  },
-  study: {
-    type: 'study',
-    name: 'Study',
-    shell: assetUrl('/source/rooms/room-study-shell.webp'),
-    windowSide: 'left',
-    light: { x: 0.12, y: 0.1, w: 0.4, h: 0.62 },
-    /* Window on the left wall (sill ~0.62) */
-    zones: zonesFor({ fl: 0.7, wallL: 0.252, wallR: 0.765, leftMax: 0.24 }),
-    props: [
-      prop('study', 'desk', 'Writing Desk', 640, 524, 0.23, ['back-wall', 'side-wall'], 'peek', 'find-the-object', {
-        timber: 1,
-        scrap: 1,
-        seeds: 1,
-      }),
-      prop('study', 'cabinet', 'Filing Cabinet', 384, 640, 0.33, ['back-wall', 'side-wall'], 'peek', 'safe-dial', {
-        scrap: 2,
-        timber: 1,
-      }),
-      prop('study', 'trunk', 'Old Trunk', 640, 473, 0.14, ['mid-floor', 'corner', 'side-wall'], 'search', 'dots-and-lines', {
-        timber: 2,
-        cloth: 2,
-      }),
-      prop('study', 'bookshelf', 'Bookshelf', 356, 640, 0.43, ['back-wall', 'side-wall'], 'reach', 'jigsaw', {
-        timber: 2,
-        seeds: 1,
-      }),
-      prop(
-        'study',
-        'safe',
-        'Iron Safe',
-        618,
-        640,
-        0.2,
-        ['back-wall', 'corner', 'side-wall'],
-        'peek',
-        'safe-dial',
-        { scrap: 2, cloth: 2 },
-        false,
-      ),
-    ],
-  },
-};
+export const ROOM_TEMPLATES: readonly RoomTemplate[] = [
+  /* ───── Bedrooms (5) ───── */
+  template('bedroom-1', 'bedroom', 'left', { x: 0.08, y: 0.1, w: 0.44, h: 0.65 }, [
+    hotspot('bed', 'Iron Bed', 0.09, 0.47, 0.35, 0.4, 0.38, 'search', 'find-the-object', { cloth: 2, seeds: 1 }),
+    hotspot('nightstand', 'Bedside Table', 0.45, 0.46, 0.095, 0.3, 0.44, 'peek', 'tic-tac-toe', {
+      cloth: 1,
+      seeds: 1,
+      scrap: 1,
+    }),
+    hotspot('wardrobe', 'Old Wardrobe', 0.565, 0.22, 0.205, 0.5, 0.78, 'reach', 'safe-dial', {
+      cloth: 2,
+      timber: 1,
+    }),
+    hotspot('suitcase', 'Battered Suitcase', 0.565, 0.735, 0.145, 0.14, 0.5, 'search', 'dots-and-lines', {
+      cloth: 2,
+      scrap: 1,
+    }),
+    hotspot('shelf', 'Corner Shelf', 0.805, 0.57, 0.145, 0.22, 0.79, 'reach', 'jigsaw', { timber: 2, cloth: 1 }),
+  ]),
+  template('bedroom-2', 'bedroom', 'right', { x: 0.52, y: 0.08, w: 0.44, h: 0.68 }, [
+    hotspot('dresser', 'Chest of Drawers', 0.055, 0.23, 0.24, 0.61, 0.33, 'fix', 'hit-the-nail', {
+      timber: 2,
+      cloth: 1,
+    }),
+    hotspot('bed', 'Patchwork Bed', 0.32, 0.4, 0.41, 0.4, 0.44, 'search', 'find-the-object', {
+      cloth: 2,
+      seeds: 1,
+    }),
+    hotspot('locker', 'Metal Locker', 0.745, 0.23, 0.15, 0.53, 0.77, 'reach', 'safe-dial', { scrap: 2, cloth: 1 }),
+    hotspot('trunk', 'Steamer Trunk', 0.575, 0.64, 0.215, 0.245, 0.5, 'peek', 'dots-and-lines', {
+      cloth: 2,
+      timber: 1,
+    }),
+  ]),
+  template('bedroom-3', 'bedroom', 'right', { x: 0.36, y: 0.08, w: 0.48, h: 0.68 }, [
+    hotspot('wardrobe', 'Carved Wardrobe', 0.085, 0.19, 0.235, 0.65, 0.35, 'reach', 'safe-dial', {
+      timber: 2,
+      cloth: 1,
+    }),
+    hotspot('bed', 'Wooden Bed', 0.31, 0.51, 0.355, 0.31, 0.54, 'search', 'find-the-object', {
+      cloth: 2,
+      seeds: 1,
+    }),
+    hotspot('desk', 'Writing Desk', 0.685, 0.47, 0.205, 0.38, 0.66, 'peek', 'jigsaw', { seeds: 2, timber: 1 }),
+    hotspot('suitcase', 'Stacked Suitcases', 0.84, 0.71, 0.145, 0.19, 0.82, 'search', 'tic-tac-toe', {
+      cloth: 2,
+      scrap: 1,
+    }),
+  ]),
+  template('bedroom-4', 'bedroom', 'right', { x: 0.42, y: 0.04, w: 0.44, h: 0.68 }, [
+    hotspot('bed', 'Iron Bed', 0.015, 0.36, 0.34, 0.5, 0.38, 'search', 'find-the-object', { cloth: 2, seeds: 1 }),
+    hotspot('dresser', 'Chest of Drawers', 0.38, 0.35, 0.195, 0.37, 0.53, 'fix', 'hit-the-nail', {
+      timber: 2,
+      cloth: 1,
+    }),
+    hotspot('trunk', 'Old Trunk', 0.565, 0.575, 0.165, 0.19, 0.7, 'peek', 'dots-and-lines', {
+      cloth: 1,
+      timber: 1,
+      scrap: 1,
+    }),
+    hotspot('bookshelf', 'Low Bookshelf', 0.815, 0.4, 0.17, 0.43, 0.8, 'reach', 'jigsaw', { timber: 2, food: 1 }),
+  ]),
+  template('bedroom-5', 'bedroom', 'left', { x: 0.18, y: 0.1, w: 0.42, h: 0.64 }, [
+    hotspot('wardrobe', 'Painted Wardrobe', 0.015, 0.165, 0.225, 0.71, 0.27, 'fix', 'hit-the-nail', {
+      timber: 2,
+      cloth: 1,
+    }),
+    hotspot('bed', 'Iron Bed', 0.32, 0.39, 0.31, 0.44, 0.54, 'search', 'find-the-object', { cloth: 2, seeds: 1 }),
+    hotspot('nightstand', 'Bedside Table', 0.635, 0.43, 0.08, 0.295, 0.62, 'peek', 'tic-tac-toe', {
+      cloth: 1,
+      seeds: 1,
+      scrap: 1,
+    }),
+    hotspot('safe', 'Iron Safe', 0.705, 0.585, 0.075, 0.155, 0.69, 'peek', 'safe-dial', { scrap: 2, stone: 1 }),
+    hotspot('suitcase', 'Leather Suitcases', 0.795, 0.615, 0.155, 0.22, 0.79, 'search', 'dots-and-lines', {
+      cloth: 2,
+      scrap: 1,
+    }),
+  ]),
 
-export const ROOM_TYPES: readonly RoomType[] = ['bedroom', 'kitchen', 'living', 'study'];
+  /* ───── Kitchens (5) ───── */
+  template('kitchen-1', 'kitchen', 'right', { x: 0.52, y: 0.06, w: 0.46, h: 0.64 }, [
+    hotspot('fridge', 'Rusty Fridge', 0.01, 0.32, 0.165, 0.59, 0.2, 'reach', 'tic-tac-toe', { food: 2, water: 1 }),
+    hotspot('pantry', 'Tall Pantry', 0.175, 0.195, 0.13, 0.58, 0.29, 'reach', 'jigsaw', { food: 2, water: 1 }),
+    hotspot('cupboard', 'Kitchen Cupboard', 0.3, 0.18, 0.2, 0.61, 0.45, 'fix', 'hit-the-nail', {
+      timber: 2,
+      food: 1,
+    }),
+    hotspot('table', 'Prep Table', 0.505, 0.49, 0.185, 0.3, 0.55, 'search', 'dots-and-lines', {
+      food: 2,
+      timber: 1,
+    }),
+    hotspot('stove', 'Rusty Gas Stove', 0.695, 0.46, 0.165, 0.33, 0.73, 'fix', 'connect-wires', {
+      scrap: 2,
+      food: 1,
+    }),
+  ]),
+  template('kitchen-2', 'kitchen', 'left', { x: 0.06, y: 0.08, w: 0.42, h: 0.66 }, [
+    hotspot('pantry', 'Tall Pantry', 0.225, 0.215, 0.175, 0.57, 0.36, 'reach', 'jigsaw', { food: 2, seeds: 1 }),
+    hotspot('stove', 'Rusty Gas Stove', 0.425, 0.475, 0.14, 0.315, 0.54, 'fix', 'connect-wires', {
+      scrap: 2,
+      food: 1,
+    }),
+    hotspot('cupboard', 'Kitchen Cupboard', 0.57, 0.205, 0.215, 0.57, 0.62, 'fix', 'hit-the-nail', {
+      timber: 2,
+      food: 1,
+    }),
+    hotspot('table', 'Kitchen Table', 0.72, 0.545, 0.27, 0.42, 0.68, 'search', 'find-the-object', {
+      food: 2,
+      water: 1,
+    }),
+  ]),
+  template('kitchen-3', 'kitchen', 'right', { x: 0.44, y: 0.1, w: 0.4, h: 0.62 }, [
+    hotspot('fridge', 'Mint Fridge', 0.015, 0.31, 0.185, 0.6, 0.23, 'reach', 'connect-wires', { food: 2, water: 1 }),
+    hotspot('cupboard', 'Kitchen Sink Cabinet', 0.32, 0.46, 0.24, 0.39, 0.49, 'fix', 'hit-the-nail', {
+      water: 2,
+      timber: 1,
+    }),
+    hotspot('table', 'Kitchen Table', 0.625, 0.56, 0.21, 0.34, 0.59, 'search', 'dots-and-lines', {
+      food: 2,
+      timber: 1,
+    }),
+    hotspot('pantry', 'Metal Pantry Locker', 0.805, 0.21, 0.18, 0.66, 0.78, 'reach', 'safe-dial', {
+      scrap: 2,
+      food: 1,
+    }),
+  ]),
+  template('kitchen-4', 'kitchen', 'right', { x: 0.48, y: 0.08, w: 0.36, h: 0.64 }, [
+    hotspot('stove', 'Rusty Gas Stove', 0.06, 0.47, 0.225, 0.44, 0.31, 'fix', 'connect-wires', {
+      scrap: 2,
+      food: 1,
+    }),
+    hotspot('cupboard', 'Kitchen Counter', 0.285, 0.5, 0.24, 0.37, 0.45, 'search', 'find-the-object', {
+      food: 2,
+      timber: 1,
+    }),
+    hotspot('trunk', 'Wooden Chest', 0.52, 0.64, 0.16, 0.21, 0.49, 'peek', 'tic-tac-toe', {
+      cloth: 2,
+      timber: 1,
+    }),
+    hotspot('pantry', 'China Hutch', 0.68, 0.18, 0.17, 0.67, 0.71, 'reach', 'jigsaw', { food: 2, water: 1 }),
+    hotspot('sink', 'Kitchen Sink', 0.85, 0.52, 0.145, 0.4, 0.82, 'fix', 'hit-the-nail', {
+      water: 2,
+      stone: 1,
+    }),
+  ]),
+  template('kitchen-5', 'kitchen', 'left', { x: 0.05, y: 0.08, w: 0.4, h: 0.68 }, [
+    hotspot('fridge', 'White Fridge', 0.15, 0.325, 0.15, 0.515, 0.28, 'reach', 'connect-wires', {
+      food: 2,
+      water: 1,
+    }),
+    hotspot('stove', 'Rusty Gas Stove', 0.3, 0.475, 0.155, 0.365, 0.43, 'fix', 'tic-tac-toe', {
+      scrap: 2,
+      food: 1,
+    }),
+    hotspot('cupboard', 'Kitchen Cupboard', 0.455, 0.505, 0.19, 0.335, 0.6, 'fix', 'hit-the-nail', {
+      timber: 2,
+      food: 1,
+    }),
+    hotspot('table', 'Kitchen Table', 0.645, 0.49, 0.195, 0.36, 0.66, 'search', 'find-the-object', {
+      food: 2,
+      scrap: 1,
+    }),
+    hotspot('safe', 'Cast-Iron Safe', 0.835, 0.625, 0.1, 0.235, 0.8, 'peek', 'safe-dial', {
+      scrap: 2,
+      stone: 1,
+    }),
+  ]),
+
+  /* ───── Living Rooms (5) ───── */
+  template('living-1', 'living', 'left', { x: 0.1, y: 0.1, w: 0.42, h: 0.64 }, [
+    hotspot('bookshelf', 'Tall Bookshelf', 0.285, 0.22, 0.165, 0.52, 0.42, 'reach', 'jigsaw', {
+      timber: 2,
+      seeds: 1,
+    }),
+    hotspot('armchair', 'Armchair', 0.16, 0.515, 0.195, 0.345, 0.38, 'search', 'dots-and-lines', {
+      cloth: 2,
+      seeds: 1,
+    }),
+    hotspot('sofa', 'Worn Sofa', 0.415, 0.47, 0.355, 0.26, 0.41, 'search', 'find-the-object', {
+      cloth: 2,
+      timber: 1,
+    }),
+    hotspot('table', 'Coffee Table', 0.445, 0.67, 0.255, 0.2, 0.42, 'search', 'tic-tac-toe', {
+      food: 1,
+      cloth: 1,
+      scrap: 1,
+    }),
+    hotspot('tv', 'Old Television', 0.8, 0.455, 0.18, 0.43, 0.78, 'fix', 'connect-wires', { scrap: 3 }),
+  ]),
+  template('living-2', 'living', 'right', { x: 0.34, y: 0.08, w: 0.44, h: 0.62 }, [
+    hotspot('armchair', 'Armchair', 0.04, 0.48, 0.21, 0.37, 0.29, 'search', 'find-the-object', {
+      cloth: 2,
+      seeds: 1,
+    }),
+    hotspot('sideboard', 'Sideboard', 0.25, 0.405, 0.245, 0.3, 0.42, 'fix', 'hit-the-nail', {
+      timber: 2,
+      scrap: 1,
+    }),
+    hotspot('trunk', 'Steamer Trunk', 0.455, 0.615, 0.2, 0.23, 0.42, 'peek', 'dots-and-lines', {
+      cloth: 2,
+      timber: 1,
+    }),
+    hotspot('tv', 'Old Television', 0.755, 0.42, 0.185, 0.33, 0.74, 'fix', 'connect-wires', { scrap: 3 }),
+  ]),
+  template('living-3', 'living', 'right', { x: 0.56, y: 0.06, w: 0.42, h: 0.64 }, [
+    hotspot('bookshelf', 'Tall Bookshelf', 0.01, 0.13, 0.26, 0.71, 0.29, 'reach', 'jigsaw', {
+      timber: 2,
+      seeds: 1,
+    }),
+    hotspot('sofa', 'Worn Sofa', 0.27, 0.45, 0.32, 0.33, 0.34, 'search', 'find-the-object', {
+      cloth: 2,
+      timber: 1,
+    }),
+    hotspot('table', 'Coffee Table', 0.475, 0.625, 0.215, 0.215, 0.44, 'search', 'tic-tac-toe', {
+      food: 1,
+      cloth: 1,
+      scrap: 1,
+    }),
+    hotspot('sideboard', 'Sideboard', 0.72, 0.49, 0.215, 0.295, 0.73, 'fix', 'hit-the-nail', {
+      timber: 2,
+      stone: 1,
+    }),
+  ]),
+  template('living-4', 'living', 'left', { x: 0.08, y: 0.1, w: 0.42, h: 0.64 }, [
+    hotspot('armchair', 'Armchair', 0.13, 0.485, 0.175, 0.315, 0.33, 'search', 'dots-and-lines', {
+      cloth: 2,
+      seeds: 1,
+    }),
+    hotspot('sofa', 'Worn Sofa', 0.305, 0.465, 0.285, 0.235, 0.5, 'search', 'find-the-object', {
+      cloth: 2,
+      timber: 1,
+    }),
+    hotspot('tv', 'Old Television', 0.61, 0.445, 0.125, 0.255, 0.62, 'fix', 'connect-wires', { scrap: 3 }),
+    hotspot('sideboard', 'Sideboard', 0.755, 0.49, 0.195, 0.335, 0.74, 'fix', 'hit-the-nail', {
+      timber: 2,
+      scrap: 1,
+    }),
+    hotspot('safe', 'Cast-Iron Safe', 0.89, 0.65, 0.1, 0.23, 0.83, 'peek', 'safe-dial', { scrap: 2, stone: 1 }),
+  ]),
+  template('living-5', 'living', 'right', { x: 0.48, y: 0.08, w: 0.44, h: 0.64 }, [
+    hotspot('bookshelf', 'Tall Bookshelf', 0.01, 0.15, 0.18, 0.72, 0.22, 'reach', 'jigsaw', {
+      timber: 2,
+      seeds: 1,
+    }),
+    hotspot('sideboard', 'Sideboard', 0.22, 0.455, 0.26, 0.25, 0.4, 'fix', 'hit-the-nail', {
+      timber: 2,
+      scrap: 1,
+    }),
+    hotspot('sofa', 'Worn Sofa', 0.47, 0.46, 0.33, 0.32, 0.56, 'search', 'find-the-object', {
+      cloth: 2,
+      timber: 1,
+    }),
+    hotspot('table', 'Coffee Table', 0.615, 0.665, 0.225, 0.175, 0.57, 'search', 'tic-tac-toe', {
+      food: 1,
+      cloth: 1,
+      scrap: 1,
+    }),
+    hotspot('tv', 'Old Television', 0.86, 0.48, 0.13, 0.35, 0.83, 'fix', 'connect-wires', { scrap: 3 }),
+  ]),
+
+  /* ───── Studies (5) ───── */
+  template('study-1', 'study', 'left', { x: 0.08, y: 0.06, w: 0.42, h: 0.66 }, [
+    hotspot('bookshelf', 'Bookshelf', 0.19, 0.18, 0.2, 0.35, 0.22, 'reach', 'jigsaw', { timber: 2, seeds: 1 }),
+    hotspot('desk', 'Writing Desk', 0.255, 0.515, 0.275, 0.345, 0.46, 'peek', 'find-the-object', {
+      timber: 1,
+      scrap: 1,
+      seeds: 1,
+    }),
+    hotspot('trunk', 'Old Trunk', 0.63, 0.565, 0.155, 0.195, 0.61, 'search', 'dots-and-lines', {
+      timber: 2,
+      cloth: 2,
+    }),
+    hotspot('cabinet', 'Filing Cabinet', 0.79, 0.38, 0.115, 0.385, 0.77, 'peek', 'tic-tac-toe', {
+      scrap: 2,
+      timber: 1,
+    }),
+    hotspot('safe', 'Cast-Iron Safe', 0.875, 0.59, 0.115, 0.24, 0.83, 'peek', 'safe-dial', {
+      scrap: 2,
+      stone: 1,
+    }),
+  ]),
+  template('study-2', 'study', 'right', { x: 0.52, y: 0.08, w: 0.44, h: 0.66 }, [
+    hotspot('bookshelf', 'Bookshelf', 0.03, 0.155, 0.195, 0.71, 0.25, 'reach', 'jigsaw', { timber: 2, seeds: 1 }),
+    hotspot('trunk', 'Old Trunk', 0.228, 0.575, 0.195, 0.225, 0.38, 'search', 'dots-and-lines', {
+      timber: 2,
+      cloth: 2,
+    }),
+    hotspot('desk', 'Writing Desk', 0.46, 0.48, 0.275, 0.33, 0.51, 'peek', 'find-the-object', {
+      timber: 1,
+      scrap: 1,
+      seeds: 1,
+    }),
+    hotspot('cabinet', 'Filing Cabinet', 0.735, 0.365, 0.115, 0.43, 0.73, 'peek', 'safe-dial', {
+      scrap: 2,
+      timber: 1,
+    }),
+  ]),
+  template('study-3', 'study', 'left', { x: 0.06, y: 0.06, w: 0.4, h: 0.66 }, [
+    hotspot('cabinet', 'Filing Cabinet', 0.145, 0.395, 0.135, 0.435, 0.3, 'peek', 'tic-tac-toe', {
+      scrap: 2,
+      timber: 1,
+    }),
+    hotspot('desk', 'Writing Desk', 0.28, 0.495, 0.265, 0.35, 0.47, 'peek', 'find-the-object', {
+      timber: 1,
+      scrap: 1,
+      seeds: 1,
+    }),
+    hotspot('safe', 'Cast-Iron Safe', 0.545, 0.59, 0.1, 0.255, 0.54, 'peek', 'safe-dial', { scrap: 2, stone: 1 }),
+    hotspot('bookshelf', 'Bookshelf', 0.65, 0.18, 0.245, 0.655, 0.72, 'reach', 'jigsaw', { timber: 2, seeds: 1 }),
+  ]),
+  template('study-4', 'study', 'right', { x: 0.48, y: 0.06, w: 0.42, h: 0.64 }, [
+    hotspot('bookshelf', 'Bookshelf', 0.015, 0.105, 0.225, 0.705, 0.26, 'reach', 'jigsaw', {
+      timber: 2,
+      seeds: 1,
+    }),
+    hotspot('desk', 'Writing Desk', 0.24, 0.45, 0.29, 0.35, 0.43, 'fix', 'hit-the-nail', {
+      timber: 2,
+      scrap: 1,
+    }),
+    hotspot('armchair', 'Reading Armchair', 0.59, 0.405, 0.195, 0.37, 0.73, 'search', 'find-the-object', {
+      cloth: 2,
+      seeds: 1,
+    }),
+    hotspot('trunk', 'Old Trunk', 0.535, 0.65, 0.15, 0.18, 0.5, 'search', 'dots-and-lines', {
+      timber: 2,
+      cloth: 2,
+    }),
+    hotspot('safe', 'Cast-Iron Safe', 0.86, 0.575, 0.13, 0.355, 0.83, 'peek', 'safe-dial', {
+      scrap: 2,
+      stone: 1,
+    }),
+  ]),
+  template('study-5', 'study', 'right', { x: 0.48, y: 0.08, w: 0.46, h: 0.66 }, [
+    hotspot('bookshelf', 'Bookshelf', 0.04, 0.16, 0.225, 0.76, 0.28, 'reach', 'jigsaw', { timber: 2, seeds: 1 }),
+    hotspot('cabinet', 'Filing Cabinet', 0.265, 0.365, 0.14, 0.43, 0.38, 'fix', 'hit-the-nail', {
+      scrap: 2,
+      timber: 1,
+    }),
+    hotspot('desk', 'Desk & Old Radio', 0.425, 0.425, 0.26, 0.35, 0.49, 'fix', 'connect-wires', {
+      scrap: 2,
+      timber: 1,
+    }),
+    hotspot('trunk', 'Old Trunk', 0.72, 0.585, 0.145, 0.22, 0.71, 'search', 'tic-tac-toe', {
+      timber: 2,
+      cloth: 2,
+    }),
+    hotspot('suitcase', 'Leather Suitcase', 0.795, 0.68, 0.14, 0.175, 0.79, 'search', 'find-the-object', {
+      cloth: 2,
+      scrap: 1,
+    }),
+  ]),
+];
+
+export const ROOM_VARIANT_IDS: readonly RoomVariantId[] = ROOM_TEMPLATES.map((t) => t.variantId);
+
+export const ROOM_TEMPLATE_MAP: Readonly<Record<RoomVariantId, RoomTemplate>> = Object.fromEntries(
+  ROOM_TEMPLATES.map((t) => [t.variantId, t]),
+) as Record<RoomVariantId, RoomTemplate>;
 
 export function isRoomType(v: unknown): v is RoomType {
   return typeof v === 'string' && (ROOM_TYPES as readonly string[]).includes(v);
 }
 
-export function getRoomProp(roomType: RoomType, propId: string): RoomPropDef | undefined {
-  return ROOMS[roomType].props.find((p) => p.id === propId);
+export function isRoomVariantId(v: unknown): v is RoomVariantId {
+  return typeof v === 'string' && v in ROOM_TEMPLATE_MAP;
 }
 
-/** Look up an anchor zone definition inside a room type */
-export function getRoomZone(roomType: RoomType, zoneId: string): AnchorZone | undefined {
-  return ROOMS[roomType].zones.find((z) => z.id === zoneId);
+export function getRoomTemplate(variantId: RoomVariantId): RoomTemplate {
+  return ROOM_TEMPLATE_MAP[variantId];
 }
 
-/** Whether a placed prop's zone sits directly against the room's back plaster wall */
-export function isBackWallZone(roomType: RoomType, zoneId: string): boolean {
-  return getRoomZone(roomType, zoneId)?.type === 'back-wall';
+export function mirrorWindowSide(side: 'left' | 'right', mirrored: boolean): 'left' | 'right' {
+  if (!mirrored) return side;
+  return side === 'left' ? 'right' : 'left';
 }
 
-/** Horizontal direction (`+1` right, `-1` left) shadows cast away from the room's window */
-export function roomShadowCastSign(windowSide: RoomDef['windowSide']): 1 | -1 {
+export function mirrorHotspot(h: RoomHotspot, mirrored: boolean): RoomHotspot {
+  if (!mirrored) return h;
+  return {
+    ...h,
+    x: roundCoord(1 - h.x - h.w),
+    standX: roundCoord(1 - h.standX),
+  };
+}
+
+export function mirrorLightRect(light: RoomLightRect, mirrored: boolean): RoomLightRect {
+  if (!mirrored) return light;
+  return {
+    ...light,
+    x: roundCoord(1 - light.x - light.w),
+  };
+}
+
+export function getEffectiveWindowSide(layout: Pick<GeneratedRoomLayout, 'variantId' | 'mirrored'>): 'left' | 'right' {
+  return mirrorWindowSide(getRoomTemplate(layout.variantId).windowSide, layout.mirrored);
+}
+
+export function getEffectiveLightRect(layout: Pick<GeneratedRoomLayout, 'variantId' | 'mirrored'>): RoomLightRect {
+  return mirrorLightRect(getRoomTemplate(layout.variantId).light, layout.mirrored);
+}
+
+export function getEffectiveRoomHotspots(
+  layout: Pick<GeneratedRoomLayout, 'variantId' | 'mirrored'>,
+): readonly RoomHotspot[] {
+  const tpl = getRoomTemplate(layout.variantId);
+  return layout.mirrored ? tpl.hotspots.map((h) => mirrorHotspot(h, true)) : tpl.hotspots;
+}
+
+export function resolveRoomView(layout: Pick<GeneratedRoomLayout, 'variantId' | 'mirrored'>): EffectiveRoomView {
+  const tpl = getRoomTemplate(layout.variantId);
+  return {
+    template: tpl,
+    windowSide: mirrorWindowSide(tpl.windowSide, layout.mirrored),
+    light: mirrorLightRect(tpl.light, layout.mirrored),
+    hotspots: layout.mirrored ? tpl.hotspots.map((h) => mirrorHotspot(h, true)) : tpl.hotspots,
+  };
+}
+
+export function getRoomHotspot(
+  variantId: RoomVariantId,
+  hotspotId: string,
+  mirrored = false,
+): RoomHotspot | undefined {
+  const found = getRoomTemplate(variantId).hotspots.find((h) => h.id === hotspotId);
+  return found ? mirrorHotspot(found, mirrored) : undefined;
+}
+
+/** Horizontal direction (`+1` right, `-1` left) shadows cast away from the room's effective window */
+export function roomShadowCastSign(windowSide: 'left' | 'right'): 1 | -1 {
   return windowSide === 'left' ? 1 : -1;
 }
 
-/** Rendered width of a prop as a fraction of the stage width */
-export function roomPropWidth(def: Pick<RoomPropDef, 'aspect'>, scale: number): number {
-  return (scale * def.aspect * ROOM_ART_H) / ROOM_ART_W;
-}
-
 /**
- * Region of a room kept on screen at any window shape (stage fractions): the back wall
- * plus every placed piece of furniture, so nothing clickable is ever cropped.
+ * Region of a room kept on screen at any window shape (stage fractions): the floor strip
+ * plus every clickable furniture hotspot, so nothing clickable is ever cropped.
  */
-export function roomSafeArea(layout: GeneratedRoomLayout): { xMin: number; xMax: number; yMin: number; yMax: number } {
+export function roomSafeArea(layout: GeneratedRoomLayout): StageSafeArea {
   const area = { xMin: 0.14, xMax: 0.86, yMin: 0.2, yMax: 0.92 };
-  for (const p of layout.props) {
-    const def = getRoomProp(layout.roomType, p.propId);
-    if (!def) continue;
-    const half = roomPropWidth(def, p.scale) / 2;
-    area.xMin = Math.min(area.xMin, p.x - half);
-    area.xMax = Math.max(area.xMax, p.x + half);
-    area.yMin = Math.min(area.yMin, p.y - p.scale);
-    area.yMax = Math.max(area.yMax, p.y);
+  for (const h of getEffectiveRoomHotspots(layout)) {
+    area.xMin = Math.min(area.xMin, h.x);
+    area.xMax = Math.max(area.xMax, h.x + h.w);
+    area.yMin = Math.min(area.yMin, h.y);
+    area.yMax = Math.max(area.yMax, h.y + h.h);
   }
   return {
-    xMin: Math.max(0, area.xMin),
-    xMax: Math.min(1, area.xMax),
-    yMin: Math.max(0, area.yMin),
-    yMax: Math.min(1, area.yMax + 0.02),
+    xMin: Math.max(0, roundCoord(area.xMin)),
+    xMax: Math.min(1, roundCoord(area.xMax)),
+    yMin: Math.max(0, roundCoord(area.yMin)),
+    yMax: Math.min(1, roundCoord(area.yMax + 0.02)),
   };
 }
 
-function shuffled<T>(items: readonly T[], rng: RoomRng): T[] {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
-
-function fitsZone(def: RoomPropDef, zone: AnchorZone): boolean {
-  return def.zones.includes(zone.type) && (zone.maxHeight === undefined || def.baseScale * zone.depthScale <= zone.maxHeight);
-}
-
-interface Box {
-  left: number;
-  right: number;
-  top: number;
-  y: number;
-  h: number;
-}
-
-function boxOf(def: RoomPropDef, p: PlacedRoomProp): Box {
-  const w = roomPropWidth(def, p.scale);
-  return { left: p.x - w / 2, right: p.x + w / 2, top: p.y - p.scale, y: p.y, h: p.scale };
+function pickTemplate(pool: readonly RoomTemplate[], rng: RoomRng): RoomTemplate {
+  return pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
 }
 
 /**
- * Two pieces clash when they stand side by side at the same depth and overlap, or when
- * the front one hides a large part of the one behind it.
+ * A fresh room behind `doorId`: randomly selects one of the 20 painted room templates
+ * and flips it horizontally 50% of the time for 40 unique room layouts.
  */
-function clashes(a: Box, b: Box): boolean {
-  const overlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-  if (overlap <= 0) return false;
-  const ratio = overlap / Math.min(a.right - a.left, b.right - b.left);
-  if (Math.abs(a.y - b.y) < 0.04) return ratio > 0.08;
-  const [back, front] = a.y < b.y ? [a, b] : [b, a];
-  const hidden = Math.min(1, Math.max(0, (back.y - front.top) / back.h));
-  return ratio > 0.25 && hidden > 0.45;
-}
-
-function place(def: RoomPropDef, zone: AnchorZone, rng: RoomRng): PlacedRoomProp {
-  const scale = Math.round(def.baseScale * zone.depthScale * 1000) / 1000;
-  const half = roomPropWidth(def, scale) / 2;
-  const x = zone.x + (rng() * 2 - 1) * zone.jitter.x;
-  const y = zone.y + zone.jitter.yMin + rng() * (zone.jitter.yMax - zone.jitter.yMin);
+export function generateRoomLayout(
+  doorId: string,
+  rng: RoomRng = Math.random,
+  roomTypeFilter?: RoomType,
+): GeneratedRoomLayout {
+  const pool = roomTypeFilter ? ROOM_TEMPLATES.filter((t) => t.roomType === roomTypeFilter) : ROOM_TEMPLATES;
+  const tpl = pickTemplate(pool, rng);
   return {
-    propId: def.id,
-    zoneId: zone.id,
-    x: Math.round(Math.min(0.98 - half, Math.max(0.02 + half, x)) * 1000) / 1000,
-    y: Math.round(Math.min(0.99, y) * 1000) / 1000,
-    scale,
-    flipX: def.allowFlip && rng() < 0.5,
+    doorId,
+    roomType: tpl.roomType,
+    variantId: tpl.variantId,
+    mirrored: rng() < 0.5,
   };
-}
-
-const byDepth = (a: PlacedRoomProp, b: PlacedRoomProp) => a.y - b.y;
-
-/**
- * A fresh room behind `doorId`: a random room type, and 3–5 of its props, each on its own
- * compatible anchor zone (small jitter, optional mirror), never clashing with one another,
- * sorted back to front for 2.5D layering.
- */
-export function generateRoomLayout(doorId: string, rng: RoomRng = Math.random): GeneratedRoomLayout {
-  const roomType = ROOM_TYPES[Math.min(ROOM_TYPES.length - 1, Math.floor(rng() * ROOM_TYPES.length))];
-  const room = ROOMS[roomType];
-  const target = MIN_ROOM_PROPS + Math.min(MAX_ROOM_PROPS - MIN_ROOM_PROPS, Math.floor(rng() * (MAX_ROOM_PROPS - MIN_ROOM_PROPS + 1)));
-
-  let best: PlacedRoomProp[] = [];
-  for (let attempt = 0; attempt < 24 && best.length < target; attempt++) {
-    const placed: PlacedRoomProp[] = [];
-    const boxes: Box[] = [];
-    for (const def of shuffled(room.props, rng)) {
-      if (placed.length === target) break;
-      const free = room.zones.filter((z) => fitsZone(def, z) && !placed.some((p) => p.zoneId === z.id));
-      for (const zone of shuffled(free, rng)) {
-        const p = place(def, zone, rng);
-        const box = boxOf(def, p);
-        if (boxes.some((b) => clashes(b, box))) continue;
-        placed.push(p);
-        boxes.push(box);
-        break;
-      }
-    }
-    if (placed.length > best.length) best = placed;
-  }
-
-  /* Never fewer than three: fall back to one back-wall piece per back-wall spot */
-  if (best.length < MIN_ROOM_PROPS) {
-    const backZones = room.zones.filter((z) => z.type === 'back-wall');
-    const backProps = room.props.filter((p) => p.zones.includes('back-wall'));
-    best = backZones.slice(0, MIN_ROOM_PROPS).map((z, i) => place(backProps[i], z, rng));
-  }
-  return { doorId, roomType, props: best.sort(byDepth) };
 }
 
 function isUnit(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
 }
 
+/** Checks whether a saved object matches the older shell+props `GeneratedRoomLayout` schema */
+function isLegacyShellRoomLayout(o: Record<string, unknown>): o is { roomType: RoomType; props: unknown[] } {
+  if (o.variantId !== undefined) return false;
+  if (!isRoomType(o.roomType) || !Array.isArray(o.props)) return false;
+  if (o.props.length < 1 || o.props.length > MAX_ROOM_HOTSPOTS) return false;
+  return o.props.every((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+    const p = raw as Record<string, unknown>;
+    return (
+      typeof p.propId === 'string' &&
+      typeof p.zoneId === 'string' &&
+      isUnit(p.x) &&
+      isUnit(p.y) &&
+      isUnit(p.scale) &&
+      p.scale > 0 &&
+      typeof p.flipX === 'boolean'
+    );
+  });
+}
+
+/** Deterministic PRNG seeded from a string so migrating an old save stays pure & consistent */
+function seededRngFromKey(key: string): RoomRng {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return () => {
+    h = (h + 0x6d2b79f5) >>> 0;
+    let t = h;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /**
- * Validates a saved layout (props from the room's own pool, each on its own zone, sane
- * numbers). Returns it normalized (re-sorted back to front), or `null` if anything is off.
+ * Validates a saved layout. Supports the current `{ variantId, roomType, mirrored }` schema,
+ * and transparently upgrades valid legacy shell+props layouts (missing `variantId`) to a fresh
+ * painted room template of the same room type. Rejects corrupted entries with `null`.
  */
-export function parseRoomLayout(v: unknown, doorId: string): GeneratedRoomLayout | null {
+export function parseRoomLayout(v: unknown, doorId: string, rng?: RoomRng): GeneratedRoomLayout | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
-  if (!isRoomType(o.roomType) || !Array.isArray(o.props)) return null;
-  const room = ROOMS[o.roomType];
-  if (o.props.length < 1 || o.props.length > MAX_ROOM_PROPS) return null;
-  const props: PlacedRoomProp[] = [];
-  for (const raw of o.props as unknown[]) {
-    if (!raw || typeof raw !== 'object') return null;
-    const p = raw as Record<string, unknown>;
-    if (typeof p.propId !== 'string' || !room.props.some((d) => d.id === p.propId)) return null;
-    if (typeof p.zoneId !== 'string' || !room.zones.some((z) => z.id === p.zoneId)) return null;
-    if (props.some((q) => q.propId === p.propId || q.zoneId === p.zoneId)) return null;
-    if (!isUnit(p.x) || !isUnit(p.y) || !isUnit(p.scale) || p.scale === 0) return null;
-    if (typeof p.flipX !== 'boolean') return null;
-    props.push({ propId: p.propId, zoneId: p.zoneId, x: p.x, y: p.y, scale: p.scale, flipX: p.flipX });
+
+  if (o.variantId !== undefined) {
+    if (!isRoomVariantId(o.variantId)) return null;
+    const tpl = ROOM_TEMPLATE_MAP[o.variantId];
+    if (!isRoomType(o.roomType) || o.roomType !== tpl.roomType) return null;
+    if (typeof o.mirrored !== 'boolean') return null;
+    return {
+      doorId,
+      roomType: tpl.roomType,
+      variantId: tpl.variantId,
+      mirrored: o.mirrored,
+    };
   }
-  return { doorId, roomType: o.roomType, props: props.sort(byDepth) };
+
+  if (isLegacyShellRoomLayout(o)) {
+    const legacySeed = `${doorId}:${o.roomType}:${o.props.length}`;
+    return generateRoomLayout(doorId, rng ?? seededRngFromKey(legacySeed), o.roomType);
+  }
+
+  return null;
 }
 
 /** Back button copy returning from an apartment room into its hallway or lobby */
@@ -531,7 +750,7 @@ export function resetRoomTravelerPose<T extends { pose: string; walkFrame: numbe
 
 /** Traveler entry stance near the room doorway side (kept clear of the left frame edge) */
 export function roomEntryPoint(): { x: number; y: number } {
-  return { x: 0.21, y: 0.9 };
+  return { x: 0.21, y: ROOM_FLOOR_Y };
 }
 
 /** Traveler sprite height as a fraction of room stage height, with perspective depth & anatomical pose scaling */
@@ -541,22 +760,17 @@ export function roomTravelerScale(y: number, pose: 'idle' | 'walk' | RoomActionP
   return Math.round(standing * ROOM_POSE_HEIGHT_SCALE[pose] * 10000) / 10000;
 }
 
-/** Stand target beside a placed prop inside the walkable room floor, plus whether to face right toward it */
-export function roomStandTarget(
-  placed: PlacedRoomProp,
-  def: Pick<RoomPropDef, 'aspect'>,
-): { x: number; y: number; facingRight: boolean } {
-  const halfW = roomPropWidth(def, placed.scale) / 2;
-  const gap = Math.max(0.055, halfW * 0.78 + 0.035);
-  /* Stand on the inward side toward room center when near walls, so the traveler stays on open floorboards */
-  const stepSign = placed.x >= 0.5 ? -1 : 1;
-  const rawX = placed.x + stepSign * gap;
-  const rawY = placed.y + 0.012;
-  const x = Math.min(ROOM_FLOOR_BOUNDS.xMax, Math.max(ROOM_FLOOR_BOUNDS.xMin, rawX));
-  const y = Math.min(ROOM_FLOOR_BOUNDS.yMax, Math.max(ROOM_FLOOR_BOUNDS.yMin, rawY));
+/** Stand target in front of a hotspot on the clear front floor strip, plus whether to face right toward it */
+export function roomStandTarget(hotspotSpot: Pick<RoomHotspot, 'x' | 'w' | 'standX'>): {
+  x: number;
+  y: number;
+  facingRight: boolean;
+} {
+  const x = roundCoord(Math.min(ROOM_FLOOR_BOUNDS.xMax, Math.max(ROOM_FLOOR_BOUNDS.xMin, hotspotSpot.standX)));
+  const centerX = hotspotSpot.x + hotspotSpot.w / 2;
   return {
-    x: Math.round(x * 1000) / 1000,
-    y: Math.round(y * 1000) / 1000,
-    facingRight: placed.x >= x,
+    x,
+    y: ROOM_FLOOR_Y,
+    facingRight: centerX >= x,
   };
 }

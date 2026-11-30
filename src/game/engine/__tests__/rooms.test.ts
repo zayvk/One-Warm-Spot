@@ -13,22 +13,30 @@ const mem = vi.hoisted(() => {
 });
 
 import {
-  MAX_ROOM_PROPS,
-  MIN_ROOM_PROPS,
+  MAX_ROOM_HOTSPOTS,
+  MIN_ROOM_HOTSPOTS,
   ROOM_ACTION_POSES,
   ROOM_FLOOR_BOUNDS,
+  ROOM_FLOOR_Y,
   ROOM_POSE_HEIGHT_SCALE,
-  ROOMS,
+  ROOM_PUZZLE_IDS,
+  ROOM_TEMPLATES,
   ROOM_TYPES,
+  ROOM_VARIANT_IDS,
   generateRoomLayout,
-  getRoomProp,
-  getRoomZone,
-  isBackWallZone,
+  getEffectiveLightRect,
+  getEffectiveRoomHotspots,
+  getEffectiveWindowSide,
+  getRoomHotspot,
+  getRoomTemplate,
+  mirrorHotspot,
+  mirrorLightRect,
+  mirrorWindowSide,
   parseRoomLayout,
   resetRoomTravelerPose,
+  resolveRoomView,
   roomBackLabel,
   roomEntryPoint,
-  roomPropWidth,
   roomSafeArea,
   roomShadowCastSign,
   roomStandTarget,
@@ -94,21 +102,52 @@ function withRooms(): TerraceState {
   };
 }
 
-describe('room data', () => {
-  it('defines four room types, each with a shell and five props', () => {
+describe('painted room templates', () => {
+  it('defines 20 painted room templates (5 per type) with valid images, windowSide, and 4–5 in-bounds hotspots', () => {
     expect(ROOM_TYPES).toEqual(['bedroom', 'kitchen', 'living', 'study']);
+    expect(ROOM_TEMPLATES).toHaveLength(20);
+    expect(new Set(ROOM_VARIANT_IDS).size).toBe(20);
+
     for (const type of ROOM_TYPES) {
-      const room = ROOMS[type];
-      expect(room.shell).toBe(`/source/rooms/room-${type}-shell.webp`);
-      expect(room.props).toHaveLength(5);
-      expect(new Set(room.props.map((p) => p.id)).size).toBe(5);
-      for (const p of room.props) {
-        expect(p.src).toBe(`/source/props/rooms/prop-${type}-${p.id}.webp`);
-        expect(p.label).toMatch(/^[A-Z][A-Za-z ]+$/);
-        expect(p.zones.length).toBeGreaterThan(0);
-      }
-      expect(new Set(room.zones.map((z) => z.id)).size).toBe(room.zones.length);
+      const ofType = ROOM_TEMPLATES.filter((t) => t.roomType === type);
+      expect(ofType).toHaveLength(5);
+      expect(ofType.map((t) => t.variantId)).toEqual([1, 2, 3, 4, 5].map((n) => `${type}-${n}`));
     }
+
+    const wiredPuzzles = new Set<string>();
+    for (const tpl of ROOM_TEMPLATES) {
+      expect(tpl.image).toBe(`/source/rooms/room-${tpl.variantId}.webp`);
+      expect(['left', 'right']).toContain(tpl.windowSide);
+
+      expect(tpl.light.x).toBeGreaterThanOrEqual(0);
+      expect(tpl.light.y).toBeGreaterThanOrEqual(0);
+      expect(tpl.light.x + tpl.light.w).toBeLessThanOrEqual(1);
+      expect(tpl.light.y + tpl.light.h).toBeLessThanOrEqual(1);
+
+      expect(tpl.hotspots.length).toBeGreaterThanOrEqual(MIN_ROOM_HOTSPOTS);
+      expect(tpl.hotspots.length).toBeLessThanOrEqual(MAX_ROOM_HOTSPOTS);
+      expect(new Set(tpl.hotspots.map((h) => h.id)).size).toBe(tpl.hotspots.length);
+      expect(new Set(tpl.hotspots.map((h) => h.puzzle)).size).toBe(tpl.hotspots.length);
+
+      for (const h of tpl.hotspots) {
+        expect(h.label).toMatch(/^[A-Z][A-Za-z0-9 '&-]+$/);
+        expect(h.x).toBeGreaterThanOrEqual(0);
+        expect(h.y).toBeGreaterThanOrEqual(0);
+        expect(h.w).toBeGreaterThan(0);
+        expect(h.h).toBeGreaterThan(0);
+        expect(h.x + h.w).toBeLessThanOrEqual(1);
+        expect(h.y + h.h).toBeLessThanOrEqual(1);
+        expect(h.standX).toBeGreaterThanOrEqual(ROOM_FLOOR_BOUNDS.xMin);
+        expect(h.standX).toBeLessThanOrEqual(ROOM_FLOOR_BOUNDS.xMax);
+        expect(ROOM_ACTION_POSES).toContain(h.actionPose);
+        expect(ROOM_PUZZLE_IDS).toContain(h.puzzle);
+        wiredPuzzles.add(h.puzzle);
+        const rewardEntries = Object.entries(h.reward).filter(([, v]) => typeof v === 'number' && v > 0);
+        expect(rewardEntries.length, `${tpl.variantId}:${h.id}`).toBeGreaterThan(0);
+      }
+    }
+
+    expect(wiredPuzzles).toEqual(new Set(ROOM_PUZZLE_IDS));
   });
 
   it('marks every apartment room door enterable — including axe-gated ones — and nothing else', () => {
@@ -141,103 +180,145 @@ describe('room data', () => {
   });
 });
 
-describe('generateRoomLayout', () => {
-  it('builds a valid room: 3–5 unique props from its own pool, each on its own compatible zone, back to front', () => {
-    for (let seed = 1; seed <= 400; seed++) {
-      const layout = layoutFor('f2-door-2b', seed);
-      expect(layout.doorId).toBe('f2-door-2b');
-      expect(ROOM_TYPES).toContain(layout.roomType);
-      const room = ROOMS[layout.roomType];
-      expect(layout.props.length).toBeGreaterThanOrEqual(MIN_ROOM_PROPS);
-      expect(layout.props.length).toBeLessThanOrEqual(MAX_ROOM_PROPS);
-      expect(new Set(layout.props.map((p) => p.propId)).size).toBe(layout.props.length);
-      expect(new Set(layout.props.map((p) => p.zoneId)).size).toBe(layout.props.length);
-      for (const [i, p] of layout.props.entries()) {
-        const def = getRoomProp(layout.roomType, p.propId)!;
-        const zone = room.zones.find((z) => z.id === p.zoneId)!;
-        expect(def).toBeDefined();
-        expect(def.zones).toContain(zone.type);
-        if (zone.maxHeight !== undefined) expect(p.scale).toBeLessThanOrEqual(zone.maxHeight + 1e-9);
-        if (!def.allowFlip) expect(p.flipX).toBe(false);
-        /* The whole piece stays on the stage */
-        const half = roomPropWidth(def, p.scale) / 2;
-        expect(p.x - half).toBeGreaterThanOrEqual(0.01);
-        expect(p.x + half).toBeLessThanOrEqual(0.99);
-        expect(p.y - p.scale).toBeGreaterThan(0.1);
-        expect(p.y).toBeLessThanOrEqual(0.99);
-        if (i > 0) expect(p.y).toBeGreaterThanOrEqual(layout.props[i - 1].y);
-      }
-    }
-  });
-
-  it('never lets two pieces at the same depth overlap side by side', () => {
-    for (let seed = 1; seed <= 300; seed++) {
-      const layout = layoutFor('f1-apt-1b', seed);
-      const boxes = layout.props.map((p) => {
-        const w = roomPropWidth(getRoomProp(layout.roomType, p.propId)!, p.scale);
-        return { l: p.x - w / 2, r: p.x + w / 2, y: p.y, w };
-      });
-      for (let i = 0; i < boxes.length; i++) {
-        for (let j = i + 1; j < boxes.length; j++) {
-          const [a, b] = [boxes[i], boxes[j]];
-          if (Math.abs(a.y - b.y) >= 0.04) continue;
-          const overlap = Math.min(a.r, b.r) - Math.max(a.l, b.l);
-          expect(overlap / Math.min(a.w, b.w)).toBeLessThanOrEqual(0.08 + 1e-9);
-        }
-      }
-    }
-  });
-
-  it('varies the room type and prop count across seeds, and is deterministic per seed', () => {
-    const layouts = Array.from({ length: 200 }, (_, i) => layoutFor('f3-room-3a', i + 1));
-    expect(new Set(layouts.map((l) => l.roomType))).toEqual(new Set(ROOM_TYPES));
-    expect(new Set(layouts.map((l) => l.props.length))).toEqual(new Set([3, 4, 5]));
+describe('generateRoomLayout & horizontal mirroring', () => {
+  it('generates valid layouts spanning all 20 templates × 2 mirror states (40 unique layouts) and is deterministic', () => {
+    const layouts = Array.from({ length: 500 }, (_, i) => layoutFor('f3-room-3a', i + 1));
+    expect(new Set(layouts.map((l) => l.variantId))).toEqual(new Set(ROOM_VARIANT_IDS));
+    expect(new Set(layouts.map((l) => l.mirrored))).toEqual(new Set([false, true]));
+    expect(new Set(layouts.map((l) => `${l.variantId}:${l.mirrored}`)).size).toBe(40);
     expect(layoutFor('f3-room-3a', 9)).toEqual(layoutFor('f3-room-3a', 9));
+
+    for (const layout of layouts.slice(0, 60)) {
+      const tpl = getRoomTemplate(layout.variantId);
+      expect(layout.doorId).toBe('f3-room-3a');
+      expect(layout.roomType).toBe(tpl.roomType);
+    }
   });
 
   it('copes with a stuck random source', () => {
     for (const stuck of [0, 0.5, 0.9999]) {
       const layout = generateRoomLayout('f4-room-4a', () => stuck);
-      expect(layout.props.length).toBeGreaterThanOrEqual(MIN_ROOM_PROPS);
-      expect(new Set(layout.props.map((p) => p.zoneId)).size).toBe(layout.props.length);
+      expect(ROOM_VARIANT_IDS).toContain(layout.variantId);
+      expect(typeof layout.mirrored).toBe('boolean');
+      expect(getEffectiveRoomHotspots(layout).length).toBeGreaterThanOrEqual(MIN_ROOM_HOTSPOTS);
     }
   });
 
-  it('keeps every placed piece inside the room’s safe framing area', () => {
-    for (let seed = 1; seed <= 100; seed++) {
+  it('mirrors windowSide, light rects, hotspot X coords, and standX cleanly without mutating templates', () => {
+    expect(mirrorWindowSide('left', false)).toBe('left');
+    expect(mirrorWindowSide('left', true)).toBe('right');
+    expect(mirrorWindowSide('right', true)).toBe('left');
+
+    const tpl = getRoomTemplate('bedroom-1');
+    const orig = tpl.hotspots[0];
+    const unmirrored = mirrorHotspot(orig, false);
+    expect(unmirrored).toBe(orig);
+
+    const flipped = mirrorHotspot(orig, true);
+    expect(flipped.x).toBeCloseTo(1 - orig.x - orig.w, 3);
+    expect(flipped.standX).toBeCloseTo(1 - orig.standX, 3);
+    expect(flipped.y).toBe(orig.y);
+    expect(flipped.w).toBe(orig.w);
+    expect(flipped.h).toBe(orig.h);
+    expect(flipped.label).toBe(orig.label);
+    expect(flipped.puzzle).toBe(orig.puzzle);
+
+    const flippedLight = mirrorLightRect(tpl.light, true);
+    expect(flippedLight.x).toBeCloseTo(1 - tpl.light.x - tpl.light.w, 3);
+
+    const normalLayout: GeneratedRoomLayout = {
+      doorId: 'f1-apt-1a',
+      roomType: 'bedroom',
+      variantId: 'bedroom-1',
+      mirrored: false,
+    };
+    const mirroredLayout: GeneratedRoomLayout = { ...normalLayout, mirrored: true };
+
+    expect(getEffectiveWindowSide(normalLayout)).toBe('left');
+    expect(getEffectiveWindowSide(mirroredLayout)).toBe('right');
+    expect(roomShadowCastSign(getEffectiveWindowSide(normalLayout))).toBe(1);
+    expect(roomShadowCastSign(getEffectiveWindowSide(mirroredLayout))).toBe(-1);
+    expect(getEffectiveLightRect(mirroredLayout).x).toBeCloseTo(1 - tpl.light.x - tpl.light.w, 3);
+    expect(getRoomHotspot('bedroom-1', 'wardrobe', true)?.x).toBeCloseTo(
+      1 - tpl.hotspots[2].x - tpl.hotspots[2].w,
+      3,
+    );
+
+    const normalTarget = roomStandTarget(resolveRoomView(normalLayout).hotspots[2]);
+    const mirroredTarget = roomStandTarget(resolveRoomView(mirroredLayout).hotspots[2]);
+    expect(mirroredTarget.x).toBeCloseTo(1 - normalTarget.x, 3);
+    expect(mirroredTarget.facingRight).toBe(!normalTarget.facingRight);
+  });
+
+  it('keeps every effective hotspot inside the room’s safe framing area', () => {
+    for (let seed = 1; seed <= 80; seed++) {
       const layout = layoutFor('f1-side-door', seed);
       const safe = roomSafeArea(layout);
-      for (const p of layout.props) {
-        const half = roomPropWidth(getRoomProp(layout.roomType, p.propId)!, p.scale) / 2;
-        expect(safe.xMin).toBeLessThanOrEqual(p.x - half + 1e-9);
-        expect(safe.xMax).toBeGreaterThanOrEqual(p.x + half - 1e-9);
-        expect(safe.yMin).toBeLessThanOrEqual(p.y - p.scale + 1e-9);
-        expect(safe.yMax).toBeGreaterThanOrEqual(p.y);
+      for (const h of getEffectiveRoomHotspots(layout)) {
+        expect(safe.xMin).toBeLessThanOrEqual(h.x + 1e-9);
+        expect(safe.xMax).toBeGreaterThanOrEqual(h.x + h.w - 1e-9);
+        expect(safe.yMin).toBeLessThanOrEqual(h.y + 1e-9);
+        expect(safe.yMax).toBeGreaterThanOrEqual(h.y + h.h - 1e-9);
       }
     }
   });
 });
 
-describe('parseRoomLayout', () => {
+describe('parseRoomLayout & legacy save migration', () => {
   const good = layoutFor('f1-apt-1a', 4);
-  const tweak = (fn: (l: GeneratedRoomLayout) => unknown) => parseRoomLayout(fn(structuredClone(good)), 'f1-apt-1a');
 
-  it('accepts a generated layout and re-sorts it back to front', () => {
+  it('accepts a generated painted room layout', () => {
     expect(parseRoomLayout(good, 'f1-apt-1a')).toEqual(good);
-    expect(tweak((l) => ({ ...l, props: [...l.props].reverse() }))).toEqual(good);
   });
 
-  it('rejects unknown rooms, foreign or repeated props and zones, and bad numbers', () => {
-    const other = ROOM_TYPES.find((t) => t !== good.roomType)!;
-    expect(tweak((l) => ({ ...l, roomType: 'attic' }))).toBeNull();
-    expect(tweak((l) => ({ ...l, props: l.props.map((p, i) => (i === 0 ? { ...p, propId: ROOMS[other].props[0].id } : p)) }))).toBeNull();
-    expect(tweak((l) => ({ ...l, props: [l.props[0], l.props[0]] }))).toBeNull();
-    expect(tweak((l) => ({ ...l, props: l.props.map((p, i) => (i === 1 ? { ...p, zoneId: l.props[0].zoneId } : p)) }))).toBeNull();
-    expect(tweak((l) => ({ ...l, props: l.props.map((p) => ({ ...p, x: 1.4 })) }))).toBeNull();
-    expect(tweak((l) => ({ ...l, props: l.props.map((p) => ({ ...p, scale: 0 })) }))).toBeNull();
-    expect(tweak((l) => ({ ...l, props: l.props.map((p) => ({ ...p, flipX: 'yes' })) }))).toBeNull();
-    expect(tweak((l) => ({ ...l, props: [] }))).toBeNull();
+  it('rejects unknown variants, mismatched roomType, bad mirrored flag, and malformed inputs', () => {
+    const otherType = ROOM_TYPES.find((t) => t !== good.roomType)!;
+    expect(parseRoomLayout({ ...good, variantId: 'attic-1' }, 'f1-apt-1a')).toBeNull();
+    expect(parseRoomLayout({ ...good, roomType: otherType }, 'f1-apt-1a')).toBeNull();
+    expect(parseRoomLayout({ ...good, mirrored: 'yes' }, 'f1-apt-1a')).toBeNull();
+    expect(parseRoomLayout({ roomType: 'attic', props: [] }, 'f1-apt-1a')).toBeNull();
+    expect(parseRoomLayout({ roomType: 'kitchen', props: 'sofa' }, 'f1-apt-1a')).toBeNull();
     expect(parseRoomLayout(null, 'x')).toBeNull();
+    expect(parseRoomLayout([], 'x')).toBeNull();
+  });
+
+  it('transparently upgrades legacy shell+props layouts in localStorage saves and JSON backups', () => {
+    const legacyLayout = {
+      doorId: 'f1-apt-1a',
+      roomType: 'bedroom',
+      props: [
+        { propId: 'bed', zoneId: 'back-left', x: 0.34, y: 0.74, scale: 0.26, flipX: false },
+        { propId: 'wardrobe', zoneId: 'back-right', x: 0.68, y: 0.74, scale: 0.46, flipX: true },
+        { propId: 'suitcase', zoneId: 'center-floor', x: 0.5, y: 0.87, scale: 0.13, flipX: false },
+      ],
+    };
+
+    const upgraded = parseRoomLayout(legacyLayout, 'f1-apt-1a');
+    expect(upgraded).not.toBeNull();
+    expect(upgraded?.doorId).toBe('f1-apt-1a');
+    expect(upgraded?.roomType).toBe('bedroom');
+    expect(ROOM_VARIANT_IDS).toContain(upgraded?.variantId);
+    expect(typeof upgraded?.mirrored).toBe('boolean');
+    /* Deterministic across repeated parses */
+    expect(parseRoomLayout(legacyLayout, 'f1-apt-1a')).toEqual(upgraded);
+
+    const legacyTerrace = {
+      ...freshTerraceState(3),
+      repairedSpots: ['f1-apt-1a'],
+      roomLayouts: { 'f1-apt-1a': legacyLayout },
+      searchedRoomProps: ['f1-apt-1a:bed'],
+    };
+
+    const parsedSave = parseTerraceState(JSON.stringify(legacyTerrace));
+    expect(parsedSave.roomLayouts['f1-apt-1a']).toEqual(upgraded);
+    expect(parsedSave.searchedRoomProps).toEqual(['f1-apt-1a:bed']);
+
+    const backupResult = parseBackupText(JSON.stringify({ ...save, terraceState: legacyTerrace }));
+    expect(backupResult.ok).toBe(true);
+    if (backupResult.ok) {
+      expect(backupResult.terrace?.roomLayouts['f1-apt-1a']).toEqual(upgraded);
+      expect(backupResult.terrace?.searchedRoomProps).toEqual(['f1-apt-1a:bed']);
+    }
   });
 });
 
@@ -335,40 +416,34 @@ describe('resuming inside a room after a refresh', () => {
 
   it('falls back to the floor outside when the door re-locked, is unknown, or isn’t a room door', () => {
     const closed = () => false;
-    expect(parseResumeLocation(stored({ screen: 'room', floor: 2, doorId: 'f2-room-2a' }), 'terrace', closed)).toEqual({ screen: 'floor', floor: 2 });
+    expect(parseResumeLocation(stored({ screen: 'room', floor: 2, doorId: 'f2-room-2a' }), 'terrace', closed)).toEqual({
+      screen: 'floor',
+      floor: 2,
+    });
     for (const doorId of ['f2-cupboard', 'f1-apt-1a', 'nope', 7]) {
-      expect(parseResumeLocation(stored({ screen: 'room', floor: 2, doorId }), 'terrace')).toEqual({ screen: 'floor', floor: 2 });
+      expect(parseResumeLocation(stored({ screen: 'room', floor: 2, doorId }), 'terrace')).toEqual({
+        screen: 'floor',
+        floor: 2,
+      });
     }
   });
 
   it('needs a Terrace run and a real floor', () => {
-    expect(parseResumeLocation(stored({ screen: 'room', floor: 2, doorId: 'f2-room-2a' }), 'pipe')).toEqual({ screen: 'title' });
-    expect(parseResumeLocation(stored({ screen: 'room', floor: 7, doorId: 'f2-room-2a' }), 'terrace')).toEqual({ screen: 'title' });
+    expect(parseResumeLocation(stored({ screen: 'room', floor: 2, doorId: 'f2-room-2a' }), 'pipe')).toEqual({
+      screen: 'title',
+    });
+    expect(parseResumeLocation(stored({ screen: 'room', floor: 7, doorId: 'f2-room-2a' }), 'terrace')).toEqual({
+      screen: 'title',
+    });
   });
 });
 
-describe('room prop puzzles, poses & rewards', () => {
-  it('assigns every one of the 20 room props a valid actionPose, puzzle, and non-empty reward', () => {
-    const allProps = ROOM_TYPES.flatMap((t) => ROOMS[t].props.map((p) => ({ room: t, ...p })));
-    expect(allProps).toHaveLength(20);
-    const wiredPuzzles = new Set<string>();
-    for (const p of allProps) {
-      expect(ROOM_ACTION_POSES).toContain(p.actionPose);
-      expect(typeof p.puzzle).toBe('string');
-      wiredPuzzles.add(p.puzzle);
-      const rewardEntries = Object.entries(p.reward).filter(([, v]) => typeof v === 'number' && v > 0);
-      expect(rewardEntries.length, `${p.room}:${p.id}`).toBeGreaterThan(0);
-    }
-    expect(wiredPuzzles).toEqual(
-      new Set(['safe-dial', 'hit-the-nail', 'find-the-object', 'jigsaw', 'connect-wires', 'dots-and-lines']),
-    );
-  });
-
+describe('room traveler grounding, poses & stand targets', () => {
   it('keeps traveler spawn and stand targets well inside the viewport and respects calibrated pose scaling', () => {
     expect(ROOM_POSE_HEIGHT_SCALE.search).toBe(0.68);
     expect(ROOM_POSE_HEIGHT_SCALE.peek).toBe(0.54);
-    expect(roomTravelerScale(0.84, 'search')).toBeCloseTo(roomTravelerScale(0.84, 'idle') * 0.68, 3);
-    expect(roomTravelerScale(0.84, 'peek')).toBeCloseTo(roomTravelerScale(0.84, 'idle') * 0.54, 3);
+    expect(roomTravelerScale(ROOM_FLOOR_Y, 'search')).toBeCloseTo(roomTravelerScale(ROOM_FLOOR_Y, 'idle') * 0.68, 3);
+    expect(roomTravelerScale(ROOM_FLOOR_Y, 'peek')).toBeCloseTo(roomTravelerScale(ROOM_FLOOR_Y, 'idle') * 0.54, 3);
 
     const entry = roomEntryPoint();
     expect(entry.x).toBeGreaterThanOrEqual(ROOM_FLOOR_BOUNDS.xMin);
@@ -376,17 +451,22 @@ describe('room prop puzzles, poses & rewards', () => {
     expect(ROOM_FLOOR_BOUNDS.xMin).toBeGreaterThan(0.1);
     expect(ROOM_FLOOR_BOUNDS.xMax).toBeLessThan(0.9);
 
-    for (let seed = 1; seed <= 50; seed++) {
-      const layout = layoutFor('f1-apt-1a', seed);
-      const safe = roomSafeArea(layout);
-      expect(safe.xMin).toBeLessThanOrEqual(entry.x);
-      for (const p of layout.props) {
-        const def = getRoomProp(layout.roomType, p.propId)!;
-        const t = roomStandTarget(p, def);
-        expect(t.x).toBeGreaterThanOrEqual(ROOM_FLOOR_BOUNDS.xMin);
-        expect(t.x).toBeLessThanOrEqual(ROOM_FLOOR_BOUNDS.xMax);
-        expect(t.y).toBeGreaterThanOrEqual(ROOM_FLOOR_BOUNDS.yMin);
-        expect(t.y).toBeLessThanOrEqual(ROOM_FLOOR_BOUNDS.yMax);
+    for (const tpl of ROOM_TEMPLATES) {
+      for (const mirrored of [false, true]) {
+        const layout: GeneratedRoomLayout = {
+          doorId: 'f1-apt-1a',
+          roomType: tpl.roomType,
+          variantId: tpl.variantId,
+          mirrored,
+        };
+        const safe = roomSafeArea(layout);
+        expect(safe.xMin).toBeLessThanOrEqual(entry.x);
+        for (const h of getEffectiveRoomHotspots(layout)) {
+          const t = roomStandTarget(h);
+          expect(t.x).toBeGreaterThanOrEqual(ROOM_FLOOR_BOUNDS.xMin);
+          expect(t.x).toBeLessThanOrEqual(ROOM_FLOOR_BOUNDS.xMax);
+          expect(t.y).toBe(ROOM_FLOOR_Y);
+        }
       }
     }
   });
@@ -401,10 +481,10 @@ describe('room prop puzzles, poses & rewards', () => {
   it('resets the room traveler pose back to idle while preserving room coordinates and facing', () => {
     const entry = roomEntryPoint();
     expect(entry.x).toBe(0.21);
-    const crouching = { x: 0.72, y: 0.88, pose: 'peek' as const, facingRight: false, walkFrame: 2 };
+    const crouching = { x: 0.72, y: 0.87, pose: 'peek' as const, facingRight: false, walkFrame: 2 };
     expect(resetRoomTravelerPose(crouching)).toEqual({
       x: 0.72,
-      y: 0.88,
+      y: 0.87,
       pose: 'idle',
       facingRight: false,
       walkFrame: 0,
@@ -447,27 +527,5 @@ describe('room prop persistence and overnight resets', () => {
     expect(windy.state.roomLayouts).toEqual({});
     expect(windy.state.searchedRoomProps).toEqual([]);
     expect(windy.state.failedRoomPropsToday).toEqual([]);
-  });
-});
-
-describe('room grounding & window lighting helpers', () => {
-  it('identifies back-wall anchor zones for wall-contact occlusion across all room types', () => {
-    for (const type of ROOM_TYPES) {
-      expect(getRoomZone(type, 'back-left')?.type).toBe('back-wall');
-      expect(isBackWallZone(type, 'back-left')).toBe(true);
-      expect(isBackWallZone(type, 'back-center')).toBe(true);
-      expect(isBackWallZone(type, 'back-right')).toBe(true);
-      expect(isBackWallZone(type, 'left-mid')).toBe(false);
-      expect(isBackWallZone(type, 'center-floor')).toBe(false);
-      expect(isBackWallZone(type, 'front-right')).toBe(false);
-      expect(isBackWallZone(type, 'missing-zone')).toBe(false);
-    }
-  });
-
-  it('casts directional room shadows away from each shell’s window side', () => {
-    expect(roomShadowCastSign(ROOMS.bedroom.windowSide)).toBe(1);
-    expect(roomShadowCastSign(ROOMS.living.windowSide)).toBe(1);
-    expect(roomShadowCastSign(ROOMS.study.windowSide)).toBe(1);
-    expect(roomShadowCastSign(ROOMS.kitchen.windowSide)).toBe(-1);
   });
 });

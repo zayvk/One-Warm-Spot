@@ -28,7 +28,7 @@ import {
   PHASE_STRENGTH_DECAY,
   WEED_STAMINA_COST,
 } from '../dayCycle.ts';
-import { shouldRenderGroundShadow, TERRACE_SHELTER_SPOTS, TERRACE_STATIONS } from '../../data/scenes/terrace.ts';
+import { shouldRenderGroundShadow, TERRACE_SHELTER_SPOTS, TERRACE_STATIONS, terraceScene } from '../../data/scenes/terrace.ts';
 import { travelerSpriteSrc } from '../../data/media.ts';
 import { MENDING_PERKS, RECIPES } from '../../data/recipes.ts';
 import type { ResourceId } from '../../types/game.ts';
@@ -215,6 +215,15 @@ describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
     expect(nextUnlockedStationTier(barrel, 1, 2)?.name).toBe('Covered Barrel');
     expect(nextUnlockedStationTier(barrel, 2, 2)).toBeNull();
     expect(nextUnlockedStationTier(barrel, 2, 3)?.tier).toBe(3);
+    expect(barrel.tiers.map((t) => t.propScale)).toEqual([0.111, 0.135, 0.164]);
+    const barrelSpot = terraceScene.hotspots.find((h) => h.id === 'rain-barrel')!;
+    expect(barrelSpot.position).toEqual({ x: 0.918, y: 0.848 });
+    const barrelStandX = barrelSpot.position.x + (barrelSpot.standOffset?.dx ?? 0);
+    const barrelStandY = barrelSpot.position.y + (barrelSpot.standOffset?.dy ?? 0);
+    expect(barrelStandX).toBeGreaterThanOrEqual(terraceScene.walkableArea.xMin);
+    expect(barrelStandX).toBeLessThanOrEqual(terraceScene.walkableArea.xMax);
+    expect(barrelStandY).toBeGreaterThanOrEqual(terraceScene.walkableArea.yMin);
+    expect(barrelStandY).toBeLessThanOrEqual(terraceScene.walkableArea.yMax);
 
     expect(slotStations.map((s) => s.id).sort()).toEqual(['grill', 'planter', 'sewing']);
     for (const s of slotStations) {

@@ -342,8 +342,8 @@ export function withTerraceSpawns(base: ShelterSceneConfig, spawns: TerraceSpawn
  */
 const FIREPIT_POS = { x: 0.497, y: 0.765 };
 const FIREPIT_STAND = { dx: -0.056, dy: 0.014 };
-const BARREL_POS = { x: 0.942, y: 0.818 };
-const BARREL_STAND = { dx: -0.056, dy: 0.014 };
+const BARREL_POS = { x: 0.918, y: 0.848 };
+const BARREL_STAND = { dx: -0.058, dy: 0.012 };
 /** Curated natural corners / walls where the player can place or move the Shelter */
 export type ShelterSlotId = 'shelter-back-left' | 'shelter-back-center' | 'shelter-front-left';
 
@@ -539,9 +539,9 @@ export const TERRACE_STATIONS: StationConfig[] = [
     baseTier: 0,
     buildStandOffset: BARREL_STAND,
     tiers: [
-      { tier: 1, name: 'Bucket Catch', sprite: SCENE_PROPS.barrelT1, propScale: 0.095, cost: { timber: 1, cloth: 1 }, collider: { rx: 0.022, ry: 0.015 }, standOffset: BARREL_STAND, effect: 'water', minStage: 2 },
-      { tier: 2, name: 'Covered Barrel', sprite: SCENE_PROPS.rainBarrel, propScale: 0.115, cost: { timber: 2, scrap: 2 }, collider: { rx: 0.024, ry: 0.016 }, standOffset: BARREL_STAND, effect: 'water', minStage: 2 },
-      { tier: 3, name: 'Guttered Rain Rig', sprite: SCENE_PROPS.barrelT3, propScale: 0.14, cost: { timber: 3, scrap: 2, stone: 2 }, collider: { rx: 0.032, ry: 0.02 }, standOffset: BARREL_STAND, effect: 'water', minStage: 3 },
+      { tier: 1, name: 'Bucket Catch', sprite: SCENE_PROPS.barrelT1, propScale: 0.111, cost: { timber: 1, cloth: 1 }, collider: { rx: 0.025, ry: 0.017 }, standOffset: BARREL_STAND, effect: 'water', minStage: 2 },
+      { tier: 2, name: 'Covered Barrel', sprite: SCENE_PROPS.rainBarrel, propScale: 0.135, cost: { timber: 2, scrap: 2 }, collider: { rx: 0.028, ry: 0.019 }, standOffset: BARREL_STAND, effect: 'water', minStage: 2 },
+      { tier: 3, name: 'Guttered Rain Rig', sprite: SCENE_PROPS.barrelT3, propScale: 0.164, cost: { timber: 3, scrap: 2, stone: 2 }, collider: { rx: 0.036, ry: 0.022 }, standOffset: BARREL_STAND, effect: 'water', minStage: 3 },
     ],
   },
   /* Later-stage slot stations (unlocked from Stage 3+) */
@@ -722,7 +722,7 @@ export const TERRACE_STAGE2_SPAWN_RULES = {
     standSpot(FIREPIT_POS, FIREPIT_STAND, 0.036),
     { x: SHED_POS.x, y: SHED_POS.y - 0.01, r: 0.09 },
     standSpot(SHED_POS, { dx: 0.09, dy: 0.026 }, 0.038),
-    { x: BARREL_POS.x, y: BARREL_POS.y, r: 0.072 },
+    { x: BARREL_POS.x, y: BARREL_POS.y, r: 0.078 },
     standSpot(BARREL_POS, BARREL_STAND, 0.036),
     { x: 0.84, y: 0.69, r: 0.066 },
     { x: 0.78, y: 0.7, r: 0.05 },

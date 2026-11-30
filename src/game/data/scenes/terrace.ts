@@ -407,9 +407,9 @@ export const terraceScene: ShelterSceneConfig = {
     { shape: 'rect', xMin: 0.79, xMax: 1, yMin: 0.3, yMax: 0.7 },
   ],
 
-  /* Pause at the stairwell threshold, then stroll a few steps onto the roof */
+  /* Pause at the stairwell threshold, then stroll into the open courtyard clear of every build slot */
   entryPoint: { x: 0.84, y: 0.69 },
-  idlePoint: { x: 0.72, y: 0.71 },
+  idlePoint: { x: 0.575, y: 0.715 },
 
   /* Station hotspots start from their base tier; the scene swaps art, collider & stand spot per tier */
   hotspots: [
@@ -458,7 +458,7 @@ export const terraceScene: ShelterSceneConfig = {
       type: 'door',
       position: STAIRWELL_POS,
       propSprite: '',
-      label: 'Take the elevator',
+      label: 'Elevator / Downstairs',
       standOffset: { dx: -0.01, dy: 0.09 },
       hitRect: { dx: -0.065, dy: -0.32, w: 0.125, h: 0.4 },
     },
@@ -504,7 +504,8 @@ export const TERRACE_SPAWN_RULES = {
     ]),
     { x: 0.84, y: 0.69, r: 0.07 },
     { x: 0.78, y: 0.7, r: 0.06 },
-    { x: 0.72, y: 0.71, r: 0.055 },
+    { x: 0.71, y: 0.7, r: 0.048 },
+    { x: 0.575, y: 0.715, r: 0.052 },
     { x: 0.85, y: 0.75, r: 0.05 },
   ] as SpawnCircle[],
   /** Breathing room between neighbouring props (stage-height units) */

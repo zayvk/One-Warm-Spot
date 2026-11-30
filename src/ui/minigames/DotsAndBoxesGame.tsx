@@ -203,7 +203,7 @@ export default function DotsAndBoxesGame({
   const markR = S * 0.17;
 
   return (
-    <div className="ows-mg-overlay">
+    <div className="ows-mg-overlay" onClick={(e) => e.stopPropagation()}>
       <section
         ref={cardRef}
         className={`ows-mg-card ows-dots-card ows-dots-card--${size}`}
@@ -223,7 +223,17 @@ export default function DotsAndBoxesGame({
             </span>
           </span>
           <span className={`ows-mg-badge ows-mg-badge--${mode}`}>{MODE_LABEL[mode]}</span>
-          <button type="button" className="ows-mg-close" aria-label="Close" onMouseEnter={playHover} onClick={close}>
+          <button
+            type="button"
+            className="ows-mg-close"
+            aria-label="Close"
+            onMouseEnter={playHover}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              close();
+            }}
+          >
             ×
           </button>
         </header>

@@ -272,7 +272,7 @@ export default function ConnectWiresGame({ mode, title = 'Connect the Wires', on
       : 84;
 
   return (
-    <div className="ows-mg-overlay">
+    <div className="ows-mg-overlay" onClick={(e) => e.stopPropagation()}>
       <section
         ref={cardRef}
         className="ows-mg-card ows-wire-card"
@@ -288,7 +288,17 @@ export default function ConnectWiresGame({ mode, title = 'Connect the Wires', on
             {done} / {n}
           </span>
           <span className={`ows-mg-badge ows-mg-badge--${mode}`}>{MODE_LABEL[mode]}</span>
-          <button type="button" className="ows-mg-close" aria-label="Close" onMouseEnter={playHover} onClick={close}>
+          <button
+            type="button"
+            className="ows-mg-close"
+            aria-label="Close"
+            onMouseEnter={playHover}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              close();
+            }}
+          >
             ×
           </button>
         </header>

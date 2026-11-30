@@ -149,6 +149,15 @@ export type StationMenuCallback = (stationId: StationId, anchor: StagePoint) => 
 /** Callback when an empty build slot opens its "what to build here" menu */
 export type SlotMenuCallback = (slotId: string, anchor: StagePoint) => void;
 
+/** Hover tooltip coordinates in canvas pixels */
+export interface SceneHoverLabel {
+  text: string;
+  x: number;
+  y: number;
+  bottomY?: number;
+}
+export type HoverLabelCallback = (label: SceneHoverLabel | null) => void;
+
 /** The fitted stage rect changed (screen px) — HUD framing and menu anchors follow it */
 export type StageCallback = (stage: StageRect) => void;
 
@@ -222,7 +231,7 @@ const PHASE_LIGHTING: Record<DayPhase, Lighting> = {
 
 const FALLBACK_WALK_AREA = { xMin: 0.12, xMax: 0.88, yMin: 0.60, yMax: 0.88 };
 const FALLBACK_ENTRY = { x: -0.05, y: 0.78 };
-const FALLBACK_IDLE = { x: 0.42, y: 0.76 };
+const FALLBACK_IDLE = { x: 0.575, y: 0.715 };
 
 /** Assumed backdrop aspect until the stage texture has loaded (painted stages are 1376×768) */
 const DEFAULT_STAGE_ASPECT = 1376 / 768;
@@ -372,20 +381,32 @@ function createRadialTexture(): Texture {
   return Texture.from(canvas);
 }
 
-/** Draw a soft white-to-transparent edge-feather mask for any side where the stage stops short of the viewport */
-function drawEdgeFeatherCanvas(
+const SOFT_FILL_W = 344;
+const SOFT_FILL_H = 192;
+const SOFT_FILL_PAD = 140;
+
+/**
+ * Draw an edge-only blurred blend overlay (center transparent, outer 8% smoothly ramping
+ * to the blurred edge fill along whichever sides stop short of the viewport). Keeping this as a
+ * fixed-size Sprite over an unmasked `bgSprite` avoids PixiJS v8 AlphaMask/MaskFilter bugs.
+ */
+function drawEdgeFeatherOverlayCanvas(
   canvas: HTMLCanvasElement,
+  fillCanvas: HTMLCanvasElement,
   left: boolean,
   right: boolean,
   top: boolean,
   bottom: boolean,
 ): void {
-  const size = 128;
-  canvas.width = size;
-  canvas.height = size;
+  const w = SOFT_FILL_W;
+  const h = SOFT_FILL_H;
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
   const g = canvas.getContext('2d');
   if (!g) return;
-  const img = g.createImageData(size, size);
+  g.clearRect(0, 0, w, h);
+  g.drawImage(fillCanvas, SOFT_FILL_PAD, SOFT_FILL_PAD, w, h, 0, 0, w, h);
+  const img = g.getImageData(0, 0, w, h);
   const d = img.data;
   const padX = 0.08;
   const padY = 0.085;
@@ -393,43 +414,41 @@ function drawEdgeFeatherCanvas(
     const c = Math.max(0, Math.min(1, t));
     return c * c * (3 - 2 * c);
   };
-  for (let y = 0; y < size; y++) {
-    const v = y / (size - 1);
+  for (let y = 0; y < h; y++) {
+    const v = y / (h - 1);
     const ayL = top ? smooth(v / padY) : 1;
     const ayR = bottom ? smooth((1 - v) / padY) : 1;
     const ay = Math.min(ayL, ayR);
-    for (let x = 0; x < size; x++) {
-      const u = x / (size - 1);
+    for (let x = 0; x < w; x++) {
+      const u = x / (w - 1);
       const axL = left ? smooth(u / padX) : 1;
       const axR = right ? smooth((1 - u) / padX) : 1;
-      const a = Math.round(Math.min(axL, axR) * ay * 255);
-      const idx = (y * size + x) * 4;
-      d[idx] = 255;
-      d[idx + 1] = 255;
-      d[idx + 2] = 255;
-      d[idx + 3] = a;
+      const innerAlpha = Math.min(axL, axR) * ay;
+      const overlayAlpha = 1 - innerAlpha;
+      const idx = (y * w + x) * 4;
+      d[idx + 3] = Math.round(d[idx + 3] * overlayAlpha);
     }
   }
   g.putImageData(img, 0, 0);
 }
 
-const SOFT_FILL_W = 344;
-const SOFT_FILL_H = 192;
-const SOFT_FILL_PAD = 140;
-
 /**
  * Builds an edge-clamped blurred fill texture whose center matches the painted stage frame and whose
  * outer padding extends top sky / bottom ground / side strips seamlessly so taller/wider viewports
- * never show a mismatched horizon step behind `bgSprite`'s feathered borders.
+ * never show a mismatched horizon step behind `bgSprite`'s soft borders.
  */
-function buildSoftEdgeFillTexture(texture: Texture): { texture: Texture; owned: boolean } {
+function buildSoftEdgeFillTexture(texture: Texture): {
+  texture: Texture;
+  fillCanvas: HTMLCanvasElement | null;
+  owned: boolean;
+} {
   const src = texture.source?.resource as CanvasImageSource | undefined;
   const canDraw =
     src &&
     ((typeof HTMLImageElement !== 'undefined' && src instanceof HTMLImageElement) ||
       (typeof HTMLCanvasElement !== 'undefined' && src instanceof HTMLCanvasElement) ||
       (typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap));
-  if (!canDraw) return { texture, owned: false };
+  if (!canDraw) return { texture, fillCanvas: null, owned: false };
 
   const w = SOFT_FILL_W;
   const h = SOFT_FILL_H;
@@ -439,7 +458,7 @@ function buildSoftEdgeFillTexture(texture: Texture): { texture: Texture; owned: 
   tmp.width = w + (pad + blurPad) * 2;
   tmp.height = h + (pad + blurPad) * 2;
   const tg = tmp.getContext('2d');
-  if (!tg) return { texture, owned: false };
+  if (!tg) return { texture, fillCanvas: null, owned: false };
 
   const ox = pad + blurPad;
   const oy = pad + blurPad;
@@ -454,10 +473,10 @@ function buildSoftEdgeFillTexture(texture: Texture): { texture: Texture; owned: 
   out.width = w + pad * 2;
   out.height = h + pad * 2;
   const og = out.getContext('2d');
-  if (!og) return { texture, owned: false };
+  if (!og) return { texture, fillCanvas: null, owned: false };
   og.filter = 'blur(14px)';
   og.drawImage(tmp, -blurPad, -blurPad);
-  return { texture: Texture.from(out), owned: true };
+  return { texture: Texture.from(out), fillCanvas: out, owned: true };
 }
 
 /** "+2 🪵  +1 🧵" style material line */
@@ -482,8 +501,7 @@ interface HotspotNode {
   propSprite: Sprite | null;
   /** The sprite URL this node should currently show (guards late texture loads) */
   spriteSrc: string;
-  label: Text;
-  labelPill: Graphics;
+  labelText: string;
   hovered: boolean;
   interacted: boolean;
   /** Station hotspots: floor blueprint shown while the station is still unbuilt (tier 0) */
@@ -519,10 +537,12 @@ export class ShelterScene {
   private readonly floorHit = new Graphics();
   private bgSprite: Sprite | null = null;
   private bgFill: Sprite | null = null;
+  private bgFillCanvas: HTMLCanvasElement | null = null;
   private bgFillOwnedTexture: Texture | null = null;
-  private bgMask: Sprite | null = null;
-  private bgMaskCanvas: HTMLCanvasElement | null = null;
-  private bgMaskKey = '';
+  private bgFeather: Sprite | null = null;
+  private bgFeatherCanvas: HTMLCanvasElement | null = null;
+  private bgFeatherOwnedTexture: Texture | null = null;
+  private bgFeatherKey = '';
   private bgFallback: Graphics | null = null;
   private bgToken = 0;
 
@@ -548,8 +568,8 @@ export class ShelterScene {
   private walkFrameElapsed = 0;
   private poseToken = 0;
   private poseScaleMultiplier = 1;
-  private targetX = 0.40;
-  private targetY = 0.73;
+  private targetX = 0.575;
+  private targetY = 0.715;
   private travelerFlipped = false;
   private walkingTo: { x: number; y: number } | null = null;
   /** Normalized units per ms for the current walk (null = normal pace) */
@@ -577,9 +597,14 @@ export class ShelterScene {
   private onReady: (() => void) | null = null;
   private onStage: StageCallback | null = null;
   private emittedStage: StageRect | null = null;
+  private onHoverLabel: HoverLabelCallback | null = null;
+  private emittedHover: SceneHoverLabel | null = null;
   /** The HUD's --ui-scale (top-row clearance) and its readable text scale (hover labels, reward lines) */
   private uiScale = 1;
   private textScale = 1;
+  private readonly handleCanvasPointerLeave = (): void => {
+    this.clearHotspotHover();
+  };
 
   /* Fire, Stars, Fireflies & Burst Particles */
   private readonly starLayer = new Container();
@@ -726,6 +751,7 @@ export class ShelterScene {
     app.stage.alpha = 0;
     this.loadBackground(initial.siteId);
 
+    this.app.canvas.addEventListener('pointerleave', this.handleCanvasPointerLeave);
     app.ticker.add(this.update, this);
   }
 
@@ -834,12 +860,18 @@ export class ShelterScene {
     cb?.({ ...this.stage });
   }
 
+  /** Fires whenever a hotspot tooltip appears, moves, changes text, or clears */
+  setHoverLabelCallback(cb: HoverLabelCallback | null): void {
+    this.onHoverLabel = cb;
+    this.emittedHover = null;
+    this.emitHoverLabel();
+  }
+
   /** Match the DOM HUD's proportional scale (labels and floating reward text) */
   setUiScale(scale: number): void {
     if (!(scale > 0) || scale === this.uiScale) return;
     this.uiScale = scale;
     this.textScale = uiTextScaleFor(scale);
-    for (const hs of this.hotspots) hs.label.scale.set(this.textScale);
     this.layout();
   }
 
@@ -1019,12 +1051,20 @@ export class ShelterScene {
     for (const id of this.timers) clearTimeout(id);
     this.timers.clear();
     setCampfireAudio(false);
+    this.app.canvas.removeEventListener('pointerleave', this.handleCanvasPointerLeave);
     this.app.ticker.remove(this.update, this);
     this.floorHit.off('pointerdown', this.handleFloorPointerDown, this);
+    this.onHoverLabel?.(null);
+    this.onHoverLabel = null;
     this.hotspots = [];
     this.bgFill?.destroy();
     this.bgFillOwnedTexture?.destroy(true);
     this.bgFillOwnedTexture = null;
+    this.bgFillCanvas = null;
+    this.bgFeather?.destroy();
+    this.bgFeatherOwnedTexture?.destroy(true);
+    this.bgFeatherOwnedTexture = null;
+    this.bgFeatherCanvas = null;
     this.particles = [];
     this.weatherLayer.destroy();
     this.app.destroy({ removeView: true }, { children: true, texture: false, textureSource: false });
@@ -1083,32 +1123,48 @@ export class ShelterScene {
         this.bgFill?.destroy();
         this.bgFillOwnedTexture?.destroy(true);
         this.bgFillOwnedTexture = null;
-        this.bgMask?.destroy();
+        this.bgFillCanvas = null;
+        this.bgFeather?.destroy();
+        this.bgFeather = null;
+        this.bgFeatherOwnedTexture?.destroy(true);
+        this.bgFeatherOwnedTexture = null;
+        this.bgFeatherCanvas = null;
+        this.bgFeatherKey = '';
         /* Soft edge-clamped match-tone copy behind the painting — no dark halo at viewport borders */
         const fillBuilt = buildSoftEdgeFillTexture(texture);
         if (fillBuilt.owned) this.bgFillOwnedTexture = fillBuilt.texture;
+        this.bgFillCanvas = fillBuilt.fillCanvas;
         const fill = new Sprite(fillBuilt.texture);
         fill.anchor.set(0.5);
         fill.eventMode = 'none';
         fill.tint = 0xffffff;
         fill.visible = false;
         this.bgFill = fill;
-        const maskCanvas = document.createElement('canvas');
-        this.bgMaskCanvas = maskCanvas;
-        this.bgMaskKey = '';
-        const mask = new Sprite(Texture.from(maskCanvas));
-        mask.anchor.set(0.5);
-        mask.eventMode = 'none';
-        mask.visible = false;
-        this.bgMask = mask;
+
         const sprite = new Sprite(texture);
         sprite.anchor.set(0.5);
         sprite.eventMode = 'none';
         this.bgSprite = sprite;
+
         const base = this.bgFallback ? 1 : 0;
         this.bgLayer.addChildAt(fill, base);
         this.bgLayer.addChildAt(sprite, base + 1);
-        this.bgLayer.addChildAt(mask, base + 2);
+
+        if (fillBuilt.fillCanvas) {
+          const featherCanvas = document.createElement('canvas');
+          featherCanvas.width = SOFT_FILL_W;
+          featherCanvas.height = SOFT_FILL_H;
+          const featherTex = Texture.from(featherCanvas);
+          this.bgFeatherCanvas = featherCanvas;
+          this.bgFeatherOwnedTexture = featherTex;
+          const feather = new Sprite(featherTex);
+          feather.anchor.set(0.5);
+          feather.eventMode = 'none';
+          feather.visible = false;
+          this.bgFeather = feather;
+          this.bgLayer.addChildAt(feather, base + 2);
+        }
+
         this.layout();
         this.revealStage();
       })
@@ -1273,7 +1329,6 @@ export class ShelterScene {
       for (const g of hs.glows) g.sprite.destroy();
       hs.root.destroy({ children: true });
     }
-    this.labelLayer.removeChildren();
     this.hotspots = [];
     this.fireFlames = null;
 
@@ -1282,6 +1337,7 @@ export class ShelterScene {
     for (const cfg of this.sceneConfig.hotspots) {
       this.hotspots.push(this.createHotspotNode(cfg));
     }
+    this.emitHoverLabel();
   }
 
   private createHotspotNode(cfg: HotspotConfig, onSpriteReady?: () => void): HotspotNode {
@@ -1315,16 +1371,13 @@ export class ShelterScene {
       root.addChild(propSprite);
     }
 
-    const { label, pill: labelPill } = this.createLabel(cfg.label);
-
     const node: HotspotNode = {
       config: cfg,
       root,
       propShadow,
       propSprite,
       spriteSrc: cfg.propSprite,
-      label,
-      labelPill,
+      labelText: cfg.label,
       hovered: false,
       interacted: false,
       blueprint,
@@ -1346,9 +1399,11 @@ export class ShelterScene {
 
   private destroyHotspotNode(hs: HotspotNode): void {
     for (const g of hs.glows) g.sprite.destroy();
-    hs.label.destroy();
-    hs.labelPill.destroy();
     hs.root.destroy({ children: true });
+    if (hs.hovered) {
+      hs.hovered = false;
+      this.emitHoverLabel();
+    }
   }
 
   /**
@@ -1386,25 +1441,6 @@ export class ShelterScene {
       else this.hotspots.push(node);
     }
     this.layout();
-  }
-
-  private createLabel(text: string): { label: Text; pill: Graphics } {
-    const label = new Text({
-      text,
-      style: new TextStyle({
-        fontFamily: 'Segoe UI, system-ui, sans-serif',
-        fontSize: 12,
-        fontWeight: '600',
-        fill: 0x3d3832,
-      }),
-    });
-    label.anchor.set(0.5, 1);
-    label.scale.set(this.textScale);
-    label.visible = false;
-    const pill = new Graphics();
-    pill.visible = false;
-    this.labelLayer.addChild(pill, label);
-    return { label, pill };
   }
 
   /** Swap a hotspot's prop art; late loads for a superseded sprite are ignored */
@@ -1505,42 +1541,77 @@ export class ShelterScene {
   }
 
   private setHotspotLabel(node: HotspotNode, text: string): void {
-    node.label.text = text;
-    if (node.hovered) this.layoutHotspotLabel(node);
+    node.labelText = text;
+    if (node.hovered) this.emitHoverLabel();
+  }
+
+  private clearHotspotHover(): void {
+    let changed = false;
+    for (const h of this.hotspots) {
+      if (h.hovered) {
+        this.onHotspotHover(h, false);
+        changed = true;
+      }
+    }
+    if (!changed) this.emitHoverLabel();
   }
 
   private onHotspotHover(node: HotspotNode, enter: boolean): void {
     /* Opened crates are informational: their label, no warm tint or lift */
     if (this.isEmptiedCrate(node)) {
       node.hovered = enter;
-      node.label.visible = enter;
-      node.labelPill.visible = enter;
-      if (enter) this.layoutHotspotLabel(node);
+      this.emitHoverLabel();
       return;
     }
     if (!this.isHotspotInteractive(node)) {
       node.hovered = false;
-      node.label.visible = false;
-      node.labelPill.visible = false;
       if (node.propSprite) {
         this.applyHotspotSpriteScale(node);
       }
+      this.emitHoverLabel();
       this.applyLighting();
       return;
     }
+    if (enter) {
+      for (const h of this.hotspots) {
+        if (h !== node && h.hovered) h.hovered = false;
+      }
+    }
     node.hovered = enter;
-    node.label.visible = enter;
-    node.labelPill.visible = enter;
     if (node.propSprite) {
       this.applyHotspotSpriteScale(node);
     }
     if (node.blueprint?.visible) {
       this.drawBlueprint(node);
     }
-    if (enter) {
-      this.layoutHotspotLabel(node);
-    }
+    this.emitHoverLabel();
     this.applyLighting();
+  }
+
+  private computeHoverLabel(node: HotspotNode): SceneHoverLabel {
+    const SH = this.stage.height;
+    const cfg = node.config;
+    const { x, y: anchorY } = this.toPx(cfg.position.x, cfg.position.y);
+    if (cfg.hitRect) {
+      const topY = anchorY + SH * cfg.hitRect.dy + 14;
+      return { text: node.labelText, x, y: topY, bottomY: anchorY + 14 };
+    }
+    const propH = cfg.propScale ? SH * cfg.propScale : 44;
+    return { text: node.labelText, x, y: anchorY - Math.max(44, propH + 10), bottomY: anchorY + 14 };
+  }
+
+  private emitHoverLabel(): void {
+    const hoveredNode = this.hotspots.find((h) => h.hovered && h.labelText);
+    const next = hoveredNode ? this.computeHoverLabel(hoveredNode) : null;
+    const prev = this.emittedHover;
+    if (
+      (prev === null && next === null) ||
+      (prev && next && prev.text === next.text && prev.x === next.x && prev.y === next.y && prev.bottomY === next.bottomY)
+    ) {
+      return;
+    }
+    this.emittedHover = next;
+    this.onHoverLabel?.(next);
   }
 
   private applyHotspotSpriteScale(node: HotspotNode): void {
@@ -1567,37 +1638,6 @@ export class ShelterScene {
     node.blueprint.rect(-6, -1.2, 12, 2.4).fill({ color: 0xfffcf6, alpha: node.hovered ? 1 : 0.9 });
     node.blueprint.rect(-1.2, -6, 2.4, 12).fill({ color: 0xfffcf6, alpha: node.hovered ? 1 : 0.9 });
     return rx;
-  }
-
-  private layoutHotspotLabel(node: HotspotNode): void {
-    const SH = this.stage.height;
-    const cfg = node.config;
-    const { x: rawX, y: anchorY } = this.toPx(cfg.position.x, cfg.position.y);
-    let rawY: number;
-    if (cfg.hitRect) {
-      rawY = anchorY + SH * cfg.hitRect.dy + 30;
-    } else {
-      const propH = cfg.propScale ? SH * cfg.propScale : 44;
-      rawY = anchorY - Math.max(44, propH + 10);
-    }
-    this.placeLabel(node.label, node.labelPill, rawX, rawY);
-  }
-
-  private placeLabel(label: Text, pill: Graphics, rawX: number, rawY: number): void {
-    const W = this.width;
-    const s = this.textScale;
-    const pw = label.width + 18 * s;
-    const ph = label.height + 10 * s;
-    const px = Math.max(pw / 2 + 12, Math.min(W - pw / 2 - 12, rawX));
-    /* Stay below the top HUD row, which scales with --ui-scale */
-    const py = Math.max(ph + 64 * this.uiScale, rawY);
-
-    label.position.set(px, py);
-    pill.clear();
-    pill
-      .roundRect(px - pw / 2, py - ph + 4 * s, pw, ph, 10 * s)
-      .fill({ color: 0xfffcf6, alpha: 0.94 })
-      .stroke({ color: 0xe8cdb5, width: 1.5 });
   }
 
   private emitStationMenu(stationId: StationId, hs: HotspotNode): void {
@@ -1790,13 +1830,12 @@ export class ShelterScene {
   private disableHotspotInteraction(node: HotspotNode): void {
     node.interacted = true;
     node.hovered = false;
-    node.label.visible = false;
-    node.labelPill.visible = false;
     node.root.cursor = 'default';
     node.root.eventMode = 'none';
     if (node.propSprite) {
       this.applyHotspotSpriteScale(node);
     }
+    this.emitHoverLabel();
     this.applyLighting();
   }
 
@@ -1935,13 +1974,12 @@ export class ShelterScene {
   private markCrateEmptied(node: HotspotNode): void {
     node.interacted = true;
     node.hovered = false;
-    node.label.visible = false;
-    node.labelPill.visible = false;
     node.root.cursor = 'default';
-    if (node.config.searchedLabel) node.label.text = node.config.searchedLabel;
+    if (node.config.searchedLabel) node.labelText = node.config.searchedLabel;
     if (node.propSprite) {
       this.applyHotspotSpriteScale(node);
     }
+    this.emitHoverLabel();
     this.applyLighting();
   }
 
@@ -2622,26 +2660,24 @@ export class ShelterScene {
     if (this.bgSprite) {
       this.bgSprite.scale.set(SW / (this.bgSprite.texture.width || 1));
       this.bgSprite.position.set(this.stage.x + SW / 2, this.stage.y + SH / 2);
-      if (this.bgMask && this.bgMaskCanvas) {
+      if (this.bgFeather && this.bgFeatherCanvas && this.bgFillCanvas) {
         if (hasGaps) {
           const gapL = this.stage.x > 0.5;
           const gapR = this.stage.x + SW < W - 0.5;
           const gapT = this.stage.y > 0.5;
           const gapB = this.stage.y + SH < H - 0.5;
           const key = `${gapL}-${gapR}-${gapT}-${gapB}`;
-          if (key !== this.bgMaskKey) {
-            this.bgMaskKey = key;
-            drawEdgeFeatherCanvas(this.bgMaskCanvas, gapL, gapR, gapT, gapB);
-            this.bgMask.texture.source.update();
+          if (key !== this.bgFeatherKey) {
+            this.bgFeatherKey = key;
+            drawEdgeFeatherOverlayCanvas(this.bgFeatherCanvas, this.bgFillCanvas, gapL, gapR, gapT, gapB);
+            this.bgFeather.texture.source.update();
           }
-          this.bgMask.visible = true;
-          this.bgMask.position.copyFrom(this.bgSprite.position);
-          this.bgMask.width = SW;
-          this.bgMask.height = SH;
-          this.bgSprite.mask = this.bgMask;
+          this.bgFeather.visible = true;
+          this.bgFeather.position.copyFrom(this.bgSprite.position);
+          this.bgFeather.width = SW;
+          this.bgFeather.height = SH;
         } else {
-          this.bgMask.visible = false;
-          this.bgSprite.mask = null;
+          this.bgFeather.visible = false;
         }
       }
     }
@@ -2704,7 +2740,6 @@ export class ShelterScene {
         hs.propShadow.visible = false;
       }
       if (hs.glows.length) this.layoutStationGlows(hs);
-      if (hs.hovered) this.layoutHotspotLabel(hs);
     }
 
     if (this.fireGlow && this.sceneConfig) {
@@ -2724,6 +2759,7 @@ export class ShelterScene {
 
     this.layoutTraveler();
     this.emitStage();
+    this.emitHoverLabel();
   }
 
   /** Report the fitted stage when it actually moved (layout also runs on sprite loads and builds) */

@@ -26,6 +26,7 @@ import { formatRewardCallout } from '../game/engine/rewardCallouts.ts';
 import ElevatorPanelModal from './ElevatorPanelModal.tsx';
 import MaterialPouch from './MaterialPouch.tsx';
 import FloatingRewards, { type FloatingCallout } from './FloatingRewards.tsx';
+import StageTooltipPill from './StageTooltipPill.tsx';
 import ConnectWiresGame from './minigames/ConnectWiresGame.tsx';
 import TicTacToeGame from './minigames/TicTacToeGame.tsx';
 import DotsAndBoxesGame from './minigames/DotsAndBoxesGame.tsx';
@@ -97,6 +98,7 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
   const [puzzleSession, setPuzzleSession] = useState<{ spot: FloorHotspot; key: number } | null>(null);
   /* Stepping through a door: the hallway fades out, then the room takes over */
   const [leaving, setLeaving] = useState(false);
+  const [hoveredSpotId, setHoveredSpotId] = useState<string | null>(null);
   const [touchPreviewId, setTouchPreviewId] = useState<string | null>(null);
   const isTouchRef = useRef(false);
   const [callouts, setCallouts] = useState<FloatingCallout[]>([]);
@@ -224,13 +226,24 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
     }
   };
 
+  const spotLabel = (spot: FloorHotspot) => {
+    const isRepaired = repaired.includes(spot.id);
+    if (isRepaired && spot.enterable && onEnterRoom) return floorSpotEnterLabel(spot);
+    if (isRepaired && spot.puzzle) return floorSpotRepairedLabel(spot);
+    return spot.label;
+  };
+
+  const activeTooltipSpot =
+    !panelOpen && !puzzleSession && !leaving
+      ? data.hotspots.find((s) => s.id === (hoveredSpotId ?? touchPreviewId))
+      : undefined;
+
   return (
     <div
       onClick={() => setTouchPreviewId(null)}
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 10,
         overflow: 'hidden',
         background: '#3a2d22',
         animation: 'owsFadeOpacity 300ms ease',
@@ -290,11 +303,7 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
           const isFailed = failedToday.includes(spot.id) && !isRepaired;
           const canEnter = isRepaired && Boolean(spot.enterable && onEnterRoom);
           const showLockCue = !isRepaired && (spot.requiresTool === 'axe' || (Boolean(spot.puzzle) && !spot.hasSparks));
-          const label = canEnter
-            ? floorSpotEnterLabel(spot)
-            : isRepaired && spot.puzzle
-              ? floorSpotRepairedLabel(spot)
-              : spot.label;
+          const label = spotLabel(spot);
           return (
             <button
               /* A fresh key per click restarts the glow animation */
@@ -313,13 +322,18 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
               onPointerDown={(e) => {
                 isTouchRef.current = e.pointerType === 'touch';
               }}
-              onMouseEnter={playHover}
+              onMouseEnter={() => {
+                playHover();
+                setHoveredSpotId(spot.id);
+              }}
+              onMouseLeave={() => setHoveredSpotId((curr) => (curr === spot.id ? null : curr))}
+              onFocus={() => setHoveredSpotId(spot.id)}
+              onBlur={() => setHoveredSpotId((curr) => (curr === spot.id ? null : curr))}
               onClick={(e) => {
                 e.stopPropagation();
                 onSpotClick(spot);
               }}
             >
-              <span className="ows-lobby-label">{label}</span>
               {canEnter && (
                 <span className="ows-spot-cue ows-spot-cue--open" aria-hidden="true">
                   <svg viewBox="0 0 16 16" width="12" height="12">
@@ -387,6 +401,21 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
       >
         <span className="ows-hud-place">{data.name}</span>
       </header>
+
+      {activeTooltipSpot && (
+        <StageTooltipPill
+          text={spotLabel(activeTooltipSpot)}
+          anchorX={stage.x + ((activeTooltipSpot.rect.left + activeTooltipSpot.rect.width / 2) / 100) * stage.width}
+          anchorTopY={stage.y + (activeTooltipSpot.rect.top / 100) * stage.height - 8}
+          anchorBottomY={
+            stage.y +
+            ((activeTooltipSpot.rect.top + Math.min(8, activeTooltipSpot.rect.height * 0.22)) / 100) * stage.height
+          }
+          viewW={viewW}
+          viewH={viewH}
+          className="ows-stage-tooltip ows-lobby-label"
+        />
+      )}
 
       <MaterialPouch variant="downstairs" />
       <FloatingRewards callouts={callouts} />

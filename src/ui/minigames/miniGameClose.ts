@@ -18,10 +18,33 @@ export function useMiniGameEscape(close: () => void): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       latest.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+}
+
+export interface RoomEscapeGuardInput {
+  key: string;
+  repeat?: boolean;
+  hasActivePuzzle: boolean;
+  hasOpenDialog: boolean;
+}
+
+/**
+ * Guard for room-level Escape handling: only exit the apartment room back to the hallway
+ * when no mini-game (`activePuzzle`) or dialog modal is open (and ignore key auto-repeat).
+ */
+export function shouldExitRoomOnEscape({
+  key,
+  repeat = false,
+  hasActivePuzzle,
+  hasOpenDialog,
+}: RoomEscapeGuardInput): boolean {
+  if (key !== 'Escape' || repeat) return false;
+  return !hasActivePuzzle && !hasOpenDialog;
 }

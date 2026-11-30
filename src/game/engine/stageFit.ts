@@ -131,3 +131,48 @@ export function rendererResolution(devicePixelRatio: number | undefined): number
   const dpr = Number.isFinite(devicePixelRatio) && (devicePixelRatio ?? 0) > 0 ? (devicePixelRatio as number) : 1;
   return Math.min(dpr, 2);
 }
+
+export interface ClampedTooltipPos {
+  /** Horizontal center X in viewport px */
+  x: number;
+  /** Top edge Y in viewport px */
+  y: number;
+  /** True when flipped below the target because there wasn't room above it */
+  below: boolean;
+}
+
+/**
+ * Clamp a floating hover tooltip pill inside the viewport horizontally and vertically so
+ * far-left, far-right, and top-edge hotspots never clip off-screen or collide with the top HUD.
+ */
+export function clampTooltipPosition(opts: {
+  anchorX: number;
+  anchorTopY: number;
+  anchorBottomY?: number;
+  pillWidth: number;
+  pillHeight: number;
+  viewW: number;
+  viewH: number;
+  uiScale?: number;
+  edgePad?: number;
+}): ClampedTooltipPos {
+  const pad = opts.edgePad ?? 12;
+  const uiScale = opts.uiScale && opts.uiScale > 0 ? opts.uiScale : 1;
+  const halfW = opts.pillWidth / 2;
+  const minX = Math.min(opts.viewW / 2, pad + halfW);
+  const maxX = Math.max(opts.viewW / 2, opts.viewW - pad - halfW);
+  const x = Math.max(minX, Math.min(maxX, opts.anchorX));
+
+  const topClearance = Math.round(64 * uiScale);
+  const preferredTop = opts.anchorTopY - opts.pillHeight;
+  let below = false;
+  let top = preferredTop;
+  if (preferredTop < topClearance && opts.anchorBottomY !== undefined) {
+    below = true;
+    top = opts.anchorBottomY;
+  }
+  const minY = topClearance;
+  const maxY = Math.max(minY, opts.viewH - pad - opts.pillHeight);
+  const y = Math.max(minY, Math.min(maxY, top));
+  return { x, y, below };
+}

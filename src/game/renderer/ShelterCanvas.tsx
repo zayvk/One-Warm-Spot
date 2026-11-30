@@ -13,7 +13,9 @@ import {
   ShelterScene,
   type BuildCallback,
   type CookCallback,
+  type HoverLabelCallback,
   type RewardCallback,
+  type SceneHoverLabel,
   type SceneStationState,
   type ShelterSceneState,
   type SleepCallback,
@@ -54,6 +56,8 @@ export interface ShelterCanvasProps {
   onDoor?: (doorId: string) => boolean;
   /** The fitted stage rect (screen px), now and after every refit */
   onStageChange?: StageCallback;
+  /** Fired whenever a hotspot hover tooltip appears, moves, changes text, or clears */
+  onHoverLabelChange?: HoverLabelCallback;
   /** Fired as soon as Pixi has decoded and revealed the shelter backdrop */
   onReady?: () => void;
 }
@@ -73,6 +77,7 @@ export default function ShelterCanvas({
   onSlotMenuOpen,
   onDoor,
   onStageChange,
+  onHoverLabelChange,
   onReady,
 }: ShelterCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -83,6 +88,7 @@ export default function ShelterCanvas({
   const slotMenuCbRef = useRef(onSlotMenuOpen);
   const doorCbRef = useRef(onDoor);
   const stageCbRef = useRef(onStageChange);
+  const hoverLabelCbRef = useRef(onHoverLabelChange);
   const readyCbRef = useRef(onReady);
   /* Crafted perks shape gathering costs (gloves) and strength drift (cloak) */
   const perksRef = useRef<string[]>([]);
@@ -94,8 +100,18 @@ export default function ShelterCanvas({
     slotMenuCbRef.current = onSlotMenuOpen;
     doorCbRef.current = onDoor;
     stageCbRef.current = onStageChange;
+    hoverLabelCbRef.current = onHoverLabelChange;
     readyCbRef.current = onReady;
-  }, [onStationStateChange, onStationOpen, onStationMenuOpen, onSlotMenuOpen, onDoor, onStageChange, onReady]);
+  }, [
+    onStationStateChange,
+    onStationOpen,
+    onStationMenuOpen,
+    onSlotMenuOpen,
+    onDoor,
+    onStageChange,
+    onHoverLabelChange,
+    onReady,
+  ]);
 
   useImperativeHandle(ref, () => ({
     requestBuild: (id: string) => sceneRef.current?.requestBuild(id) ?? false,
@@ -239,6 +255,7 @@ export default function ShelterCanvas({
         scene = new ShelterScene(app, stateRef.current);
         scene.setUiScale(currentUiScale());
         scene.setStageCallback((stage) => stageCbRef.current?.(stage));
+        scene.setHoverLabelCallback((label: SceneHoverLabel | null) => hoverLabelCbRef.current?.(label));
         scene.setRewardCallback(handleReward);
         scene.setBuildCallback(handleBuild);
         scene.setSpendCallback(handleSpend);

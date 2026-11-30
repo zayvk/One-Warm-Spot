@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ShelterCanvasHandle } from '../game/renderer/ShelterCanvas.tsx';
-import type { SceneStationState } from '../game/renderer/shelterScene.ts';
+import type { SceneHoverLabel, SceneStationState } from '../game/renderer/shelterScene.ts';
 import { useGameStore } from '../game/store/useGameStore.ts';
 import { SITES } from '../game/data/sites.ts';
 import { UI_ASSETS } from '../game/data/media.ts';
@@ -21,7 +21,8 @@ import MaterialPouch from './MaterialPouch.tsx';
 import FloatingRewards, { type FloatingCallout } from './FloatingRewards.tsx';
 import type { BuildingFloorId } from '../game/data/floors.ts';
 import { stagePointToPx, type StagePoint, type StageRect } from '../game/engine/stageFit.ts';
-import { useHudStageFrame } from './useViewport.ts';
+import { useHudStageFrame, useViewport } from './useViewport.ts';
+import StageTooltipPill from './StageTooltipPill.tsx';
 
 export interface ShelterScreenProps {
   onBackToTitle: () => void;
@@ -64,7 +65,9 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
   const [propMenu, setPropMenu] = useState<{ stationId: StationId; anchor: StagePoint } | null>(null);
   const [slotMenu, setSlotMenu] = useState<{ slotId: string; anchor: StagePoint } | null>(null);
   const [stage, setStage] = useState<StageRect | null>(null);
+  const { w: viewW, h: viewH } = useViewport();
   useHudStageFrame(stage);
+  const [hoverLabel, setHoverLabel] = useState<SceneHoverLabel | null>(null);
   const [elevatorOpen, setElevatorOpen] = useState(false);
 
   const enqueueCallout = useCallback((text: string, tone: 'reward' | 'build' = 'reward', y = 24) => {
@@ -254,9 +257,22 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
           onSlotMenuOpen={openSlotMenu}
           onDoor={handleDoor}
           onStageChange={setStage}
+          onHoverLabelChange={setHoverLabel}
           onReady={onSceneReady}
         />
         </Suspense>
+
+        {hoverLabel && !popover && !propMenu && !slotMenu && !elevatorOpen && (
+          <StageTooltipPill
+            text={hoverLabel.text}
+            anchorX={hoverLabel.x}
+            anchorTopY={hoverLabel.y}
+            anchorBottomY={hoverLabel.bottomY}
+            viewW={viewW}
+            viewH={viewH}
+            className="ows-stage-tooltip"
+          />
+        )}
 
         {slotMenu && stage && stationState && slotChoices.length > 0 && (
           <SlotBuildMenu

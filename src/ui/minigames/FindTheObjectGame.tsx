@@ -219,7 +219,7 @@ export default function FindTheObjectGame({ mode, title = 'Find the Object', onC
   const hintItem = hint ? byId.get(hint.id) : undefined;
 
   return (
-    <div className="ows-mg-overlay">
+    <div className="ows-mg-overlay" onClick={(e) => e.stopPropagation()}>
       <section className="ows-mg-card ows-rum-card" role="dialog" aria-modal="true" aria-labelledby={`${uid}-title`}>
         <header className="ows-mg-header">
           <h2 id={`${uid}-title`} className="ows-mg-title">
@@ -229,7 +229,17 @@ export default function FindTheObjectGame({ mode, title = 'Find the Object', onC
             {found} / {total}
           </span>
           <span className={`ows-mg-badge ows-mg-badge--${mode}`}>{MODE_LABEL[mode]}</span>
-          <button type="button" className="ows-mg-close" aria-label="Close" onMouseEnter={playHover} onClick={close}>
+          <button
+            type="button"
+            className="ows-mg-close"
+            aria-label="Close"
+            onMouseEnter={playHover}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              close();
+            }}
+          >
             ×
           </button>
         </header>

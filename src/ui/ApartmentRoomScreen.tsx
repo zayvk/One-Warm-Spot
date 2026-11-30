@@ -51,6 +51,7 @@ import JigsawGame from './minigames/JigsawGame.tsx';
 import FindTheObjectGame from './minigames/FindTheObjectGame.tsx';
 import SafeDialGame from './minigames/SafeDialGame.tsx';
 import HitTheNailGame from './minigames/HitTheNailGame.tsx';
+import { shouldExitRoomOnEscape } from './minigames/miniGameClose.ts';
 
 /** The room fades out this long before the hallway fades back in */
 const EXIT_FADE_MS = 280;
@@ -173,7 +174,14 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
   const pendingHotspotIdRef = useRef<string | null>(null);
   const travelerPosRef = useRef({ x: entry.x, y: entry.y });
   const puzzleSeqRef = useRef(0);
+  const puzzleActiveRef = useRef(false);
+  const puzzleJustClosedRef = useRef(false);
+  const puzzleCloseClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const calloutSeqRef = useRef(0);
+
+  useEffect(() => {
+    puzzleActiveRef.current = puzzleSession !== null;
+  }, [puzzleSession]);
 
   const view = useMemo(() => resolveRoomView(layout), [layout]);
   const { template, windowSide, light, hotspots } = view;
@@ -247,6 +255,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
     () => () => {
       setRoomTone(null);
       if (exitTimer.current) clearTimeout(exitTimer.current);
+      if (puzzleCloseClearTimerRef.current) clearTimeout(puzzleCloseClearTimerRef.current);
       cancelSequence();
     },
     [cancelSequence],
@@ -273,16 +282,25 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
     [onBack, reduceMotion, cancelSequence],
   );
 
-  /* Escape steps back out — unless a popover or dialog is open (Escape closes that instead) */
+  /* Escape steps back out ONLY when no mini-game (`activePuzzle`) or modal dialog is open */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (document.querySelector('[role="dialog"]')) return;
+      const hasOpenDialog = Boolean(document.querySelector('[role="dialog"], .ows-mg-overlay, .ows-lift-overlay'));
+      if (
+        !shouldExitRoomOnEscape({
+          key: e.key,
+          repeat: e.repeat,
+          hasActivePuzzle: puzzleSession !== null || puzzleActiveRef.current || puzzleJustClosedRef.current,
+          hasOpenDialog,
+        })
+      ) {
+        return;
+      }
       leave();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [leave]);
+  }, [leave, puzzleSession]);
 
   /* Gentle parallax: each layer drifts a few px against the pointer */
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -296,6 +314,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
   const openPuzzleNow = useCallback((hotspot: RoomHotspot) => {
     puzzleSeqRef.current += 1;
     pendingHotspotIdRef.current = null;
+    puzzleActiveRef.current = true;
     setPuzzleSession({ hotspot, key: puzzleSeqRef.current });
   }, []);
 
@@ -422,15 +441,26 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
     [stage, viewW, viewH],
   );
 
+  const markPuzzleClosingThisTick = useCallback(() => {
+    puzzleJustClosedRef.current = true;
+    if (puzzleCloseClearTimerRef.current) clearTimeout(puzzleCloseClearTimerRef.current);
+    puzzleCloseClearTimerRef.current = setTimeout(() => {
+      puzzleCloseClearTimerRef.current = null;
+      puzzleJustClosedRef.current = false;
+    }, 0);
+  }, []);
+
   const closePuzzle = useCallback(() => {
     cancelSequence();
+    markPuzzleClosingThisTick();
     setPuzzleSession(null);
     setTraveler(resetRoomTravelerPose);
-  }, [cancelSequence]);
+  }, [cancelSequence, markPuzzleClosingThisTick]);
 
   const onPuzzleComplete = useCallback(
     (result: MiniGameResult) => {
       cancelSequence();
+      markPuzzleClosingThisTick();
       const session = puzzleSession;
       setPuzzleSession(null);
       setTraveler(resetRoomTravelerPose);
@@ -458,7 +488,7 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
         pushNotice({ icon: '🔒', title: `${hotspot.label} — try again tomorrow.`, tone: 'build' });
       }
     },
-    [cancelSequence, puzzleSession, doorId, searchedProps, spawnCallout, pushNotice],
+    [cancelSequence, markPuzzleClosingThisTick, puzzleSession, doorId, searchedProps, spawnCallout, pushNotice],
   );
 
   const layerStyle = (depth: number): CSSProperties =>

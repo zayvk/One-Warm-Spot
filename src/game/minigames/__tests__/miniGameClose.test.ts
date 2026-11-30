@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { miniGameClose } from '../../../ui/minigames/miniGameClose.ts';
+import { miniGameClose, shouldExitRoomOnEscape } from '../../../ui/minigames/miniGameClose.ts';
 
 describe('closing a mini-game card', () => {
   it('cancels while the game is still running', () => {
@@ -16,5 +16,34 @@ describe('closing a mini-game card', () => {
     miniGameClose(true, finish, cancel)();
     expect(finish).toHaveBeenCalledOnce();
     expect(cancel).not.toHaveBeenCalled();
+  });
+});
+
+describe('room Escape key guard (shouldExitRoomOnEscape)', () => {
+  it('never exits the room while an active puzzle is open (even if DOM dialog check lags)', () => {
+    expect(
+      shouldExitRoomOnEscape({ key: 'Escape', hasActivePuzzle: true, hasOpenDialog: false }),
+    ).toBe(false);
+    expect(
+      shouldExitRoomOnEscape({ key: 'Escape', hasActivePuzzle: true, hasOpenDialog: true }),
+    ).toBe(false);
+  });
+
+  it('never exits the room when another modal dialog is open or on key repeat', () => {
+    expect(
+      shouldExitRoomOnEscape({ key: 'Escape', hasActivePuzzle: false, hasOpenDialog: true }),
+    ).toBe(false);
+    expect(
+      shouldExitRoomOnEscape({ key: 'Escape', repeat: true, hasActivePuzzle: false, hasOpenDialog: false }),
+    ).toBe(false);
+  });
+
+  it('ignores non-Escape keys and exits only when no mini-game or modal is open', () => {
+    expect(
+      shouldExitRoomOnEscape({ key: 'Enter', hasActivePuzzle: false, hasOpenDialog: false }),
+    ).toBe(false);
+    expect(
+      shouldExitRoomOnEscape({ key: 'Escape', hasActivePuzzle: false, hasOpenDialog: false }),
+    ).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import {
   HUD_MAX_ASPECT,
   UI_SCALE_MAX,
   UI_SCALE_MIN,
+  clampTooltipPosition,
   fitStage,
   hudFrameInsets,
   pxToStagePoint,
@@ -241,5 +242,44 @@ describe('rendererResolution', () => {
     expect(rendererResolution(undefined)).toBe(1);
     expect(rendererResolution(0)).toBe(1);
     expect(rendererResolution(Number.NaN)).toBe(1);
+  });
+});
+
+describe('clampTooltipPosition', () => {
+  it('clamps far-left and far-right door tooltips cleanly inside viewport bounds', () => {
+    const leftEdge = clampTooltipPosition({
+      anchorX: 28,
+      anchorTopY: 220,
+      pillWidth: 160,
+      pillHeight: 32,
+      viewW: 1280,
+      viewH: 720,
+    });
+    expect(leftEdge.x - 80).toBeGreaterThanOrEqual(12);
+
+    const rightEdge = clampTooltipPosition({
+      anchorX: 1255,
+      anchorTopY: 220,
+      pillWidth: 180,
+      pillHeight: 32,
+      viewW: 1280,
+      viewH: 720,
+    });
+    expect(rightEdge.x + 90).toBeLessThanOrEqual(1280 - 12);
+  });
+
+  it('flips below the target anchor when there is not enough clearance under the top HUD row', () => {
+    const highSpot = clampTooltipPosition({
+      anchorX: 1120,
+      anchorTopY: 60,
+      anchorBottomY: 130,
+      pillWidth: 150,
+      pillHeight: 30,
+      viewW: 1280,
+      viewH: 720,
+      uiScale: 1,
+    });
+    expect(highSpot.below).toBe(true);
+    expect(highSpot.y).toBe(130);
   });
 });

@@ -238,7 +238,7 @@ export default function SafeDialGame({
   const shown = Math.min(game.set + (game.status === 'win' ? 0 : 1), TUMBLER_COUNT);
 
   return (
-    <div className="ows-mg-overlay">
+    <div className="ows-mg-overlay" onClick={(e) => e.stopPropagation()}>
       <section
         ref={cardRef}
         className={`ows-mg-card ows-safe-card ows-safe-card--${mode}`}
@@ -254,7 +254,17 @@ export default function SafeDialGame({
             {game.set} / {TUMBLER_COUNT}
           </span>
           <span className={`ows-mg-badge ows-mg-badge--${mode}`}>{MODE_LABEL[mode]}</span>
-          <button type="button" className="ows-mg-close" aria-label="Close" onMouseEnter={playHover} onClick={close}>
+          <button
+            type="button"
+            className="ows-mg-close"
+            aria-label="Close"
+            onMouseEnter={playHover}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              close();
+            }}
+          >
             ×
           </button>
         </header>

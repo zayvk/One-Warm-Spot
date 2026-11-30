@@ -305,7 +305,7 @@ export default function JigsawGame({ mode, title = 'Jigsaw Puzzle', onComplete, 
   const handY = handPiece ? ((handPiece.row + 0.5) / gridSize) * 100 : 88;
 
   return (
-    <div className="ows-mg-overlay">
+    <div className="ows-mg-overlay" onClick={(e) => e.stopPropagation()}>
       <section
         ref={cardRef}
         className={`ows-mg-card ows-jig-card ows-jig-card--${gridSize}`}
@@ -321,7 +321,17 @@ export default function JigsawGame({ mode, title = 'Jigsaw Puzzle', onComplete, 
             {placed} / {total}
           </span>
           <span className={`ows-mg-badge ows-mg-badge--${mode}`}>{MODE_LABEL[mode]}</span>
-          <button type="button" className="ows-mg-close" aria-label="Close" onMouseEnter={playHover} onClick={close}>
+          <button
+            type="button"
+            className="ows-mg-close"
+            aria-label="Close"
+            onMouseEnter={playHover}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              close();
+            }}
+          >
             ×
           </button>
         </header>

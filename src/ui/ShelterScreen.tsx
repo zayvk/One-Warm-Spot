@@ -432,6 +432,7 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
         <Suspense fallback={<SceneLoader />}>
         <ShelterCanvas
           ref={canvasRef}
+          focusedHotspotId={containerMenu?.hotspotId ?? null}
           onStationStateChange={setStationState}
           onStationOpen={openPopover}
           onStationMenuOpen={openPropMenu}

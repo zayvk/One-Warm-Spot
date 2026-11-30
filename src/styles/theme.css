@@ -1253,6 +1253,65 @@ button:disabled {
   color: var(--charcoal);
 }
 
+.ows-prop-menu__btn--brass {
+  background: linear-gradient(180deg, rgba(255, 250, 236, 0.96), rgba(238, 219, 184, 0.94));
+  border-color: rgba(154, 110, 56, 0.72);
+  color: #462d16;
+  box-shadow:
+    0 2px 6px rgba(48, 34, 18, 0.14),
+    inset 0 1px 0 rgba(255, 253, 244, 0.88),
+    inset 0 -1px 2px rgba(132, 92, 50, 0.22);
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.ows-prop-menu__btn--brass:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(255, 252, 242, 0.98), rgba(244, 226, 190, 0.96));
+  border-color: #b77e3c;
+  color: #2f1b0a;
+  box-shadow:
+    0 4px 12px rgba(48, 34, 18, 0.2),
+    0 0 8px rgba(244, 198, 120, 0.35),
+    inset 0 1px 0 rgba(255, 253, 246, 0.92);
+}
+
+.ows-prop-menu__btn--brass:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.985);
+}
+
+.ows-prop-menu__btn--brass-active {
+  border-color: #b77e3c;
+  box-shadow:
+    0 2px 8px rgba(164, 114, 48, 0.24),
+    0 0 0 2px rgba(232, 186, 108, 0.28),
+    inset 0 1px 0 rgba(255, 252, 242, 0.9);
+}
+
+.ows-flip-icon {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.ows-flip-dir {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  line-height: 1;
+  background: rgba(132, 92, 50, 0.14);
+  color: #5b3b1c;
+  border: 1px solid rgba(132, 92, 50, 0.26);
+}
+
+.ows-prop-menu__btn--brass-active .ows-flip-dir {
+  background: rgba(183, 126, 60, 0.24);
+  color: #3a220b;
+  border-color: rgba(183, 126, 60, 0.48);
+}
+
 .ows-prop-menu__btn:disabled {
   cursor: default;
   opacity: 0.56;
@@ -1282,8 +1341,10 @@ button:disabled {
   animation: none;
 }
 
-[data-reduce-motion='true'] .ows-prop-menu__btn:hover:not(:disabled) {
+[data-reduce-motion='true'] .ows-prop-menu__btn:hover:not(:disabled),
+[data-reduce-motion='true'] .ows-prop-menu__btn--brass:active:not(:disabled) {
   transform: none;
+  transition: none;
 }
 
 /* ───── Station popover (Cooking grill / Mending kit) ───── */

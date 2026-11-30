@@ -250,16 +250,25 @@ export default function PropActionMenu({
             <div className="ows-prop-menu__utility">
               <button
                 type="button"
-                className="ows-prop-menu__btn"
+                className={`ows-prop-menu__btn ows-prop-menu__btn--brass${stationState.shelterFlipX ? ' ows-prop-menu__btn--brass-active' : ''}`}
                 disabled={busy}
-                title="Flip orientation"
+                aria-pressed={stationState.shelterFlipX}
+                title={stationState.shelterFlipX ? 'Flip orientation (facing left)' : 'Flip orientation (facing right)'}
                 onMouseEnter={!busy ? playHover : undefined}
                 onClick={() => {
                   if (onAction('shelter', 'flip')) playClick();
                   else playLocked();
                 }}
               >
-                <span>↔ Flip</span>
+                <svg className="ows-flip-icon" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+                  <line x1="10" y1="3" x2="10" y2="17" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2 2" opacity="0.65" />
+                  <polygon points="8,5 3,14 8,14" fill="currentColor" opacity="0.9" />
+                  <polygon points="12,5 17,14 12,14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+                </svg>
+                <span>Flip</span>
+                <span className="ows-flip-dir" aria-hidden="true">
+                  {stationState.shelterFlipX ? '◀' : '▶'}
+                </span>
               </button>
               {stationState.terraceStage >= 2 && (
                 <button

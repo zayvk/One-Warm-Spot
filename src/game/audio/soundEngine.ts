@@ -1606,6 +1606,16 @@ export function playCook(): void {
   tone(c, target, t + 0.62, { freq: 523.25, vol: 0.045, decay: 0.9, attack: 0.03 });
 }
 
+/** Soft tarp / canvas rustle when flipping the rooftop shelter orientation */
+export function playClothRustle(): void {
+  if (muted || !unlocked || sfxVolume <= 0) return;
+  const c = getCtx();
+  const t = now();
+  const target = getSfxTarget();
+  puff(c, target, t, 0.055, 0.22, 340, 1700, 680);
+  puff(c, target, t + 0.05, 0.04, 0.15, 420, 1400, 880);
+}
+
 /** Fabric swish + soft thimble chimes when mending at the sewing kit */
 export function playSew(): void {
   if (muted || !unlocked || sfxVolume <= 0) return;

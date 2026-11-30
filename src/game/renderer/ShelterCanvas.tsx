@@ -69,6 +69,8 @@ export interface ShelterCanvasProps {
   onHoverLabelChange?: HoverLabelCallback;
   /** Fired as soon as Pixi has decoded and revealed the shelter backdrop */
   onReady?: () => void;
+  /** Optional rooftop hotspot id currently open in a floating action menu (keeps glow warm) */
+  focusedHotspotId?: string | null;
 }
 
 const NOT_READY: StationActionResult = { ok: false, message: 'The rooftop is still settling in' };
@@ -89,9 +91,11 @@ export default function ShelterCanvas({
   onStageChange,
   onHoverLabelChange,
   onReady,
+  focusedHotspotId = null,
 }: ShelterCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ShelterScene | null>(null);
+  const focusedHotspotRef = useRef<string | null>(focusedHotspotId);
   const stationStateCbRef = useRef(onStationStateChange);
   const stationOpenCbRef = useRef(onStationOpen);
   const stationMenuCbRef = useRef(onStationMenuOpen);
@@ -203,6 +207,11 @@ export default function ShelterCanvas({
     stationStateCbRef.current?.(state);
   }, []);
 
+  useEffect(() => {
+    focusedHotspotRef.current = focusedHotspotId ?? null;
+    sceneRef.current?.setFocusedHotspot(focusedHotspotRef.current);
+  }, [focusedHotspotId]);
+
   /* Forward state changes to the scene */
   useEffect(() => {
     const next: ShelterSceneState = {
@@ -272,6 +281,7 @@ export default function ShelterCanvas({
         container.appendChild(canvas);
         scene = new ShelterScene(app, stateRef.current);
         scene.setUiScale(currentUiScale());
+        scene.setFocusedHotspot(focusedHotspotRef.current);
         scene.setStageCallback((stage) => stageCbRef.current?.(stage));
         scene.setHoverLabelCallback((label: SceneHoverLabel | null) => hoverLabelCbRef.current?.(label));
         scene.setRewardCallback(handleReward);

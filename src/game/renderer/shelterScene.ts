@@ -98,6 +98,7 @@ import {
   playFootstep,
   playBuild,
   playClaim,
+  playClothRustle,
   playCook,
   playHarvest,
   playLogStack,
@@ -568,16 +569,61 @@ function formatMaterials(materials: Record<string, number | undefined>, sign = '
 
 /** Rummaged boxes without a dedicated "cleared" sprite get a soft, dusty tint */
 const SEARCHED_TINT = 0xcfc5b8;
+const SHELTER_FLIP_MS = 180;
+
+const MOTE_OFFSETS = [
+  { rx: -0.34, ry: -0.34, dx: 7, dy: 14, speed: 0.21 },
+  { rx: 0.08, ry: -0.78, dx: -5, dy: 17, speed: 0.17 },
+  { rx: 0.34, ry: -0.54, dx: 6, dy: 13, speed: 0.24 },
+] as const;
+
+function hashHotspotSeed(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967296;
+}
 
 /* ═══════════════════════════════════════════
    Hotspot & Particle Types
    ═══════════════════════════════════════════ */
+
+interface AffordanceMote {
+  sprite: Graphics;
+  phase: number;
+  speed: number;
+  dx: number;
+  dy: number;
+  rx: number;
+  ry: number;
+  baseX: number;
+  baseY: number;
+}
+
+interface FlipAnim {
+  startMs: number;
+  durationMs: number;
+  fromSign: number;
+  toSign: number;
+}
 
 interface HotspotNode {
   config: HotspotConfig;
   root: Container;
   propShadow: Sprite | null;
   propSprite: Sprite | null;
+  /** Soft golden interactive affordance halo behind active rooftop containers & weeds */
+  affordanceGlow: Sprite | null;
+  /** Subtle sunlit dust motes drifting near active rooftop containers & weeds */
+  affordanceMotes: AffordanceMote[];
+  /** Unscaled size of the affordance halo `(w, h)` set in `layout` */
+  affordanceBaseSize: { w: number; h: number };
+  /** Seeded phase offset so neighboring props pulse asynchronously */
+  seedPhase: number;
+  /** Active horizontal scale-ease when flipping the Shelter */
+  flipAnim: FlipAnim | null;
   /** The sprite URL this node should currently show (guards late texture loads) */
   spriteSrc: string;
   labelText: string;
@@ -660,6 +706,7 @@ export class ShelterScene {
   /* Hotspots */
   private readonly labelLayer = new Container();
   private hotspots: HotspotNode[] = [];
+  private focusedHotspotId: string | null = null;
   private sceneConfig: ShelterSceneConfig | null = null;
 
   /* Multi-tier stations */
@@ -936,6 +983,14 @@ export class ShelterScene {
     this.onContainerMenu = cb;
   }
 
+  /** Keeps a rooftop box or crate's warm affordance highlighted while its action menu is open */
+  setFocusedHotspot(hotspotId: string | null): void {
+    const next = hotspotId ?? null;
+    if (next === this.focusedHotspotId) return;
+    this.focusedHotspotId = next;
+    this.updateHotspotAffordances();
+  }
+
   setCanAffordCallback(_cb: (cost: Partial<Record<ResourceId, number>>) => boolean): void {}
 
   setStationStateCallback(cb: StationStateCallback): void {
@@ -1133,19 +1188,33 @@ export class ShelterScene {
     return true;
   }
 
-  /** Flip the Shelter horizontally (Ground Tarp / Patched Cloth Lean-to / Hut) */
+  /** Flip the Shelter horizontally with a smooth 180ms scale-ease & subtle dust puff (instant under Reduce Motion) */
   flipShelter(): boolean {
     if (this.disposed || this.state.siteId !== 'terrace' || this.tierOf('shelter') === 0) return false;
-    this.terrace.shelterFlipX = !this.terrace.shelterFlipX;
+    const prevFlip = this.terrace.shelterFlipX;
+    this.terrace.shelterFlipX = !prevFlip;
     saveTerraceState(this.terrace);
     const shelter = this.sceneConfig?.stations?.find((s) => s.id === 'shelter');
     const hs = shelter && this.stationHotspot(shelter);
     if (hs) {
+      const prevSign = hs.flipAnim ? this.flipAnimSign(hs.flipAnim, performance.now()) : (prevFlip ? -1 : 1);
       hs.config.flipX = this.terrace.shelterFlipX;
+      const nextSign = hs.config.flipX ? -1 : 1;
+      if (this.state.reduceMotion) {
+        hs.flipAnim = null;
+      } else {
+        hs.flipAnim = {
+          startMs: performance.now(),
+          durationMs: SHELTER_FLIP_MS,
+          fromSign: prevSign,
+          toSign: nextSign,
+        };
+        this.spawnFlipDust(hs.config.position, this.hotspotPropHeight(hs));
+      }
       this.applyHotspotSpriteScale(hs);
       this.layoutStationGlows(hs);
     }
-    playSew();
+    playClothRustle();
     this.emitStationState();
     return true;
   }
@@ -1582,7 +1651,22 @@ export class ShelterScene {
 
     let propShadow: Sprite | null = null;
     let propSprite: Sprite | null = null;
+    let affordanceGlow: Sprite | null = null;
+    const affordanceMotes: AffordanceMote[] = [];
+    const wantsAffordance = cfg.type === 'weeds' || cfg.type === 'searchable';
+    const seed = hashHotspotSeed(cfg.id);
+
     if (cfg.propSprite || cfg.station || slot) {
+      if (wantsAffordance) {
+        affordanceGlow = new Sprite(this.radial);
+        affordanceGlow.anchor.set(0.5, 0.5);
+        affordanceGlow.blendMode = 'add';
+        affordanceGlow.tint = 0xffd27e;
+        affordanceGlow.eventMode = 'none';
+        affordanceGlow.visible = false;
+        affordanceGlow.alpha = 0;
+        root.addChild(affordanceGlow);
+      }
       propShadow = new Sprite(this.softShadow);
       propShadow.anchor.set(0.5, 0.5);
       propShadow.eventMode = 'none';
@@ -1593,6 +1677,30 @@ export class ShelterScene {
       propSprite.eventMode = 'none';
       propSprite.filters = [this.propHarmonyFilter];
       root.addChild(propSprite);
+
+      if (wantsAffordance) {
+        for (let i = 0; i < MOTE_OFFSETS.length; i++) {
+          const layoutCfg = MOTE_OFFSETS[i];
+          const g = new Graphics();
+          g.circle(0, 0, 3.2).fill({ color: 0xffda86, alpha: 0.28 });
+          g.circle(0, 0, 1.3).fill({ color: 0xfff5d4, alpha: 0.92 });
+          g.eventMode = 'none';
+          g.visible = false;
+          g.alpha = 0;
+          root.addChild(g);
+          affordanceMotes.push({
+            sprite: g,
+            phase: (seed + i * 0.34) % 1,
+            speed: layoutCfg.speed,
+            dx: layoutCfg.dx,
+            dy: layoutCfg.dy,
+            rx: layoutCfg.rx,
+            ry: layoutCfg.ry,
+            baseX: 0,
+            baseY: 0,
+          });
+        }
+      }
     }
 
     const node: HotspotNode = {
@@ -1600,6 +1708,11 @@ export class ShelterScene {
       root,
       propShadow,
       propSprite,
+      affordanceGlow,
+      affordanceMotes,
+      affordanceBaseSize: { w: 54, h: 42 },
+      seedPhase: seed * Math.PI * 2,
+      flipAnim: null,
       spriteSrc: cfg.propSprite,
       labelText: cfg.label,
       hovered: false,
@@ -1820,6 +1933,7 @@ export class ShelterScene {
       this.drawBlueprint(node);
     }
     this.emitHoverLabel();
+    this.updateHotspotAffordances();
     this.applyLighting();
   }
 
@@ -1857,13 +1971,20 @@ export class ShelterScene {
     this.onHoverLabel?.(next);
   }
 
+  private flipAnimSign(anim: FlipAnim, nowMs: number): number {
+    const raw = Math.min(1, Math.max(0, (nowMs - anim.startMs) / anim.durationMs));
+    return lerp(anim.fromSign, anim.toSign, easeInOutCubic(raw));
+  }
+
   private applyHotspotSpriteScale(node: HotspotNode): void {
     const sprite = node.propSprite;
     if (!sprite || !node.config.propScale || sprite.texture === Texture.EMPTY) return;
     const pH = this.hotspotPropHeight(node);
     const baseScale = pH / (sprite.texture.height || 100);
     const hoverScale = node.hovered && !this.state.reduceMotion ? 1.03 : 1;
-    const signX = node.config.flipX ? -1 : 1;
+    const signX = node.flipAnim
+      ? this.flipAnimSign(node.flipAnim, performance.now())
+      : (node.config.flipX ? -1 : 1);
     sprite.scale.set(baseScale * hoverScale * signX, baseScale * hoverScale);
   }
 
@@ -2144,10 +2265,12 @@ export class ShelterScene {
     node.hovered = false;
     node.root.cursor = 'default';
     node.root.eventMode = 'none';
+    this.hideHotspotAffordance(node);
     if (node.propSprite) {
       this.applyHotspotSpriteScale(node);
     }
     this.emitHoverLabel();
+    this.updateHotspotAffordances();
     this.applyLighting();
   }
 
@@ -2357,10 +2480,12 @@ export class ShelterScene {
     node.hovered = false;
     node.root.cursor = node.config.cleanableWhenSearched ? 'pointer' : 'default';
     if (node.config.searchedLabel) node.labelText = node.config.searchedLabel;
+    if (!this.isAffordanceActive(node)) this.hideHotspotAffordance(node);
     if (node.propSprite) {
       this.applyHotspotSpriteScale(node);
     }
     this.emitHoverLabel();
+    this.updateHotspotAffordances();
     this.applyLighting();
   }
 
@@ -2940,6 +3065,32 @@ export class ShelterScene {
     }
   }
 
+  /** Subtle warm-cream dust puffs kicked gently around the Shelter base when flipped */
+  private spawnFlipDust(pos: { x: number; y: number }, propH: number): void {
+    if (this.state.reduceMotion) return;
+    const base = this.toPx(pos.x, pos.y);
+    const colors = [0xe8dac2, 0xd8c6aa, 0xf2e6d4];
+    for (let i = 0; i < 6; i++) {
+      const dust = new Graphics();
+      dust.circle(0, 0, 2.2 + (i % 3) * 0.7).fill({ color: colors[i % colors.length] });
+      const dir = i % 2 === 0 ? -1 : 1;
+      dust.position.set(
+        base.x + dir * (10 + Math.random() * Math.max(18, propH * 0.28)),
+        base.y - 3 - Math.random() * 10,
+      );
+      this.fxLayer.addChild(dust);
+      this.particles.push({
+        sprite: dust,
+        vx: dir * (0.28 + Math.random() * 0.35),
+        vy: -(0.14 + Math.random() * 0.22),
+        gravity: -0.002,
+        life: 0,
+        maxLife: 380 + Math.random() * 140,
+        smoke: { peakAlpha: 0.28, grow: 0.7 },
+      });
+    }
+  }
+
   private spawnSparkles(pos: { x: number; y: number }, colors: number[]): void {
     if (this.state.reduceMotion) return;
     const base = this.toPx(pos.x, pos.y);
@@ -3235,10 +3386,12 @@ export class ShelterScene {
 
         const pW = hs.propSprite.texture.width * pScale;
         this.layoutHotspotShadow(hs, pW);
+        this.layoutHotspotAffordance(hs, pW, pH);
         const hitRadius = Math.max(26, Math.max(pW, pH) * 0.52);
         hs.root.hitArea = new Circle(0, -pH * 0.48, hitRadius);
       } else if (hs.propShadow) {
         hs.propShadow.visible = false;
+        this.hideHotspotAffordance(hs);
       }
       if (hs.glows.length) this.layoutStationGlows(hs);
     }
@@ -3259,6 +3412,7 @@ export class ShelterScene {
     }
 
     this.layoutTraveler();
+    this.updateHotspotAffordances();
     this.emitStage();
     this.emitHoverLabel();
   }
@@ -3334,7 +3488,14 @@ export class ShelterScene {
       this.travelerNode.alpha = this.state.reduceMotion ? 1 : Math.min(1, this.travelerNode.alpha + dt / 520);
     }
 
+    const nowMs = performance.now();
     for (const hs of this.hotspots) {
+      if (hs.flipAnim) {
+        if (this.state.reduceMotion || nowMs - hs.flipAnim.startMs >= hs.flipAnim.durationMs) {
+          hs.flipAnim = null;
+        }
+        this.applyHotspotSpriteScale(hs);
+      }
       if (!hs.blueprint?.visible) continue;
       hs.blueprint.alpha = hs.hovered
         ? 1
@@ -3342,6 +3503,7 @@ export class ShelterScene {
           ? 0.8
           : 0.62 + 0.25 * Math.sin(this.elapsed * 2.2);
     }
+    this.updateHotspotAffordances();
 
     /* Station window & lantern glows warm up at dusk and night */
     const flicker = this.state.reduceMotion
@@ -3649,6 +3811,82 @@ export class ShelterScene {
     sh.position.set(0, -Math.max(1, shH * 0.14));
     sh.visible = true;
     sh.alpha = node.propSprite.alpha * 0.28;
+  }
+
+  private isAffordanceActive(node: HotspotNode): boolean {
+    if (this.state.siteId !== 'terrace') return false;
+    if (node.config.type !== 'weeds' && node.config.type !== 'searchable') return false;
+    if (!node.propSprite?.visible || node.propSprite.alpha <= 0.04) return false;
+    if (this.isEmptiedCrate(node)) return false;
+    if (node.config.type === 'weeds') return !node.interacted;
+    /* Searchable crates/cartons stay illuminated while unsearched or awaiting Clean */
+    return !node.interacted || (Boolean(node.config.cleanableWhenSearched) && node.root.eventMode === 'static');
+  }
+
+  private hideHotspotAffordance(node: HotspotNode): void {
+    if (node.affordanceGlow) {
+      node.affordanceGlow.visible = false;
+      node.affordanceGlow.alpha = 0;
+    }
+    for (const m of node.affordanceMotes) {
+      m.sprite.visible = false;
+      m.sprite.alpha = 0;
+    }
+  }
+
+  private layoutHotspotAffordance(node: HotspotNode, propW: number, propH: number): void {
+    const glow = node.affordanceGlow;
+    if (!glow) return;
+    const w = Math.max(54, propW * 1.48);
+    const h = Math.max(42, propH * 1.35);
+    node.affordanceBaseSize = { w, h };
+    glow.position.set(0, -propH * 0.42);
+    glow.width = w;
+    glow.height = h;
+    for (const m of node.affordanceMotes) {
+      m.baseX = m.rx * propW;
+      m.baseY = m.ry * propH;
+      m.sprite.position.set(m.baseX, m.baseY);
+    }
+  }
+
+  private updateHotspotAffordances(): void {
+    const rm = this.state.reduceMotion;
+    const nightBoost = this.current.nightFactor * 0.06;
+    for (const node of this.hotspots) {
+      if (!node.affordanceGlow) continue;
+      if (!this.isAffordanceActive(node)) {
+        this.hideHotspotAffordance(node);
+        continue;
+      }
+      const highlighted = node.hovered || this.focusedHotspotId === node.config.id;
+      const glow = node.affordanceGlow;
+      glow.visible = true;
+      glow.alpha = highlighted
+        ? (rm ? 0.32 : 0.34 + 0.04 * Math.sin(this.elapsed * 2.8))
+        : (rm ? 0.16 + nightBoost : 0.15 + nightBoost + 0.035 * Math.sin(this.elapsed * 1.7 + node.seedPhase));
+      const scaleBoost = highlighted ? 1.08 : 1;
+      glow.width = node.affordanceBaseSize.w * scaleBoost;
+      glow.height = node.affordanceBaseSize.h * scaleBoost;
+
+      for (const m of node.affordanceMotes) {
+        m.sprite.visible = true;
+        if (rm) {
+          m.sprite.position.set(m.baseX, m.baseY);
+          m.sprite.alpha = highlighted ? 0.56 : 0.36;
+          m.sprite.scale.set(1);
+        } else {
+          const u = (this.elapsed * m.speed + m.phase) % 1;
+          const fade = Math.sin(Math.PI * u);
+          m.sprite.alpha = fade * (highlighted ? 0.82 : 0.56 + this.current.nightFactor * 0.12);
+          m.sprite.position.set(
+            m.baseX + Math.sin(u * Math.PI * 2 + m.phase * 6.28) * m.dx * 0.45 + u * m.dx * 0.35,
+            m.baseY - u * m.dy,
+          );
+          m.sprite.scale.set(0.8 + 0.28 * fade);
+        }
+      }
+    }
   }
 
   private computeAmbientRgb(overcast: number): RGB {

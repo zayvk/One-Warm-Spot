@@ -232,6 +232,7 @@ export interface GameState {
   setMode: (m: GameMode) => void;
   setGender: (g: TravelerGender) => void;
   setReduceMotion: (enabled: boolean) => void;
+  setWeather: (weather: Weather) => void;
   buildUpgrade: (id: string) => UpgradeStatus;
   /** Spend energy and one part of the day gathering materials at a valley spot */
   goScavenging: (zoneId: ScavengeZoneId) => ScavengeAttempt;
@@ -511,6 +512,11 @@ export const useGameStore = create<GameState>()((set, get) => {
       });
       get()._save();
       return true;
+    },
+
+    setWeather(weather: Weather) {
+      set({ weather });
+      get()._save();
     },
 
     sleepAtShelter(comfort?: SleepComfort) {

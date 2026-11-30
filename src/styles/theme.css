@@ -309,10 +309,17 @@ button:disabled {
 .ows-title-tagline {
   font-family: var(--font-display);
   font-size: clamp(0.95rem, 1.8vw, calc(1.18rem * var(--ui-text-scale)));
-  color: rgba(255, 252, 246, 0.94);
-  text-shadow: 0 2px 10px rgba(48, 38, 30, 0.52);
+  color: rgba(255, 252, 246, 0.96);
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(44, 29, 17, 0.24);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  text-shadow:
+    0 1px 2px rgba(28, 18, 10, 0.72),
+    0 2px 12px rgba(34, 22, 12, 0.58);
   margin-bottom: var(--sp-lg);
-  max-width: calc(460px * var(--ui-text-scale));
+  max-width: calc(490px * var(--ui-text-scale));
 }
 
 .ows-title-actions {
@@ -5425,19 +5432,21 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(36, 28, 20, 0.56);
-  animation: owsModalFadeSoft 200ms ease both;
+  background: transparent;
 }
 
 .ows-overwrite-dialog::backdrop {
-  background: rgba(28, 22, 16, 0.56);
+  background: rgba(28, 22, 16, 0.58);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
 
 .ows-overwrite-card {
-  background: #fbf6ee;
-  opacity: 1;
+  background: #fbf6ee !important;
+  background-color: #fbf6ee !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  opacity: 1 !important;
 }
 
 [data-reduce-motion='true'] .ows-overwrite-dialog[open] {
@@ -5793,13 +5802,16 @@ button:disabled {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: radial-gradient(circle at 50% 44%, rgba(252, 236, 202, 0.96) 0%, rgba(220, 190, 146, 0.98) 100%);
+  overflow: hidden;
+  background: rgba(24, 19, 15, 0.28);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   transition: opacity 650ms ease;
 }
 
 .ows-stage-restore-cutscene--glow {
   opacity: 1;
-  animation: owsRestoreGlowIn 650ms ease both;
+  animation: owsRestoreGlowIn 420ms ease both;
 }
 
 .ows-stage-restore-cutscene--reveal {
@@ -5807,16 +5819,69 @@ button:disabled {
   pointer-events: none;
 }
 
+.ows-timelapse-sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 42%, rgba(255, 232, 186, 0.34), rgba(20, 22, 34, 0.56));
+  animation: owsTimelapseLight 3.75s ease-in-out both;
+}
+
+.ows-timelapse-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ows-timelapse-beat {
+  position: absolute;
+  transform: translate(-50%, -72%);
+  opacity: 0;
+  animation: owsTimelapseBeat 1050ms ease-in-out both;
+}
+
+.ows-timelapse-sprite {
+  position: relative;
+  display: block;
+  width: clamp(68px, 8.5vw, 98px);
+  height: auto;
+  filter: drop-shadow(0 8px 14px rgba(18, 13, 9, 0.52));
+}
+
+.ows-timelapse-sprite--flip {
+  transform: scaleX(-1);
+}
+
+.ows-timelapse-dust {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 78px;
+  height: 26px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(247, 229, 196, 0.52) 0%, rgba(247, 229, 196, 0) 72%);
+  filter: blur(2px);
+  animation: owsTimelapseDust 900ms ease-out both;
+}
+
 .ows-stage-restore-cutscene__card {
-  max-width: 520px;
+  position: relative;
+  z-index: 2;
+  max-width: 540px;
+  padding: 20px 28px;
+  border-radius: 16px;
+  border: 1px solid rgba(212, 178, 126, 0.55);
+  background: rgba(251, 245, 234, 0.9);
+  box-shadow: 0 18px 44px rgba(24, 15, 7, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.65);
   text-align: center;
   color: #3f2814;
 }
 
 .ows-stage-restore-cutscene__caption {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   font-family: var(--font-display);
-  font-size: clamp(1.3rem, 3vw, 1.85rem);
+  font-size: clamp(1.25rem, 2.8vw, 1.75rem);
   font-weight: 700;
   line-height: 1.35;
 }
@@ -5832,8 +5897,60 @@ button:disabled {
   to { opacity: 1; }
 }
 
+@keyframes owsTimelapseLight {
+  0% {
+    background: radial-gradient(circle at 50% 42%, rgba(255, 232, 188, 0.38), rgba(66, 54, 42, 0.42));
+  }
+  32% {
+    background: radial-gradient(circle at 64% 46%, rgba(244, 152, 86, 0.44), rgba(52, 34, 48, 0.54));
+  }
+  65% {
+    background: radial-gradient(circle at 38% 36%, rgba(255, 210, 158, 0.42), rgba(44, 52, 74, 0.46));
+  }
+  100% {
+    background: radial-gradient(circle at 50% 40%, rgba(255, 246, 222, 0.54), rgba(246, 224, 184, 0.24));
+  }
+}
+
+@keyframes owsTimelapseBeat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -68%) scale(0.95);
+  }
+  26% {
+    opacity: 0.95;
+    transform: translate(-50%, -72%) scale(1);
+  }
+  72% {
+    opacity: 0.9;
+    transform: translate(-50%, -73%) scale(1.01);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -76%) scale(0.97);
+  }
+}
+
+@keyframes owsTimelapseDust {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.7);
+  }
+  35% {
+    opacity: 0.72;
+    transform: translateX(-50%) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scale(1.38);
+  }
+}
+
 [data-reduce-motion='true'] .ows-stage-restore-cutscene,
-[data-reduce-motion='true'] .ows-stage-restore-cutscene--glow {
+[data-reduce-motion='true'] .ows-stage-restore-cutscene--glow,
+[data-reduce-motion='true'] .ows-timelapse-sky,
+[data-reduce-motion='true'] .ows-timelapse-beat,
+[data-reduce-motion='true'] .ows-timelapse-dust {
   animation: none;
   transition-duration: 140ms;
 }

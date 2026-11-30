@@ -44,6 +44,8 @@ export interface ShelterCanvasHandle {
   performContainerAction: (hotspotId: string, action: 'search' | 'clean') => boolean;
   /** Advance the rooftop terrace restoration stage beneath existing structures */
   restoreTerraceStage: (nextStage?: TerraceStage) => boolean;
+  /** Settle Traveler peacefully reading beside the Fire Pit after restoring the terrace */
+  settleByFirepitReading: () => void;
   /** Walk to an empty build slot and place a station there */
   buildInSlot: (slotId: string, stationId: AssignableStationId) => boolean;
   /** Cook a grill recipe */
@@ -139,6 +141,7 @@ export default function ShelterCanvas({
       sceneRef.current?.performContainerAction(hotspotId, action) ?? false,
     restoreTerraceStage: (nextStage: TerraceStage = 2) =>
       sceneRef.current?.restoreTerraceStage(nextStage) ?? false,
+    settleByFirepitReading: () => sceneRef.current?.settleByFirepitReading(),
     buildInSlot: (slotId: string, stationId: AssignableStationId) =>
       sceneRef.current?.requestBuildInSlot(slotId, stationId) ?? false,
     cook: (id: string) => sceneRef.current?.cook(id) ?? NOT_READY,

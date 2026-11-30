@@ -92,6 +92,8 @@ export default function ConfirmOverwriteModal({
         style={{
           background: '#fbf6ee',
           backgroundColor: '#fbf6ee',
+          backdropFilter: 'none',
+          WebkitBackdropFilter: 'none',
           opacity: 1,
           border: '1.5px solid var(--terra-200)',
           borderRadius: 'var(--radius-lg)',

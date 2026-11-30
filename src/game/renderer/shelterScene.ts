@@ -49,6 +49,7 @@ import {
 } from '../data/scenes/terrace.ts';
 import { MENDING_PERKS, RECIPES, type Recipe } from '../data/recipes.ts';
 import {
+  isOpenAirFirepit,
   loadTerraceState,
   saveTerraceState,
   stationTiersOf,
@@ -365,12 +366,13 @@ interface FireProfile {
   crackle: number;
 }
 
-type FirepitTier = 1 | 2 | 3;
+type FirepitTier = 1 | 2 | 3 | 4;
 
 const FIRE_TIERS: Record<FirepitTier, FireProfile> = {
   1: { flame: 1, tongues: 0, emberChance: 0.16, glowScale: 1, glowBoost: 1, nightGlow: 0.1, glowTint: 0xff8030, coals: false, smokeChance: 0, crackle: 0.72 },
   2: { flame: 1.4, tongues: 2, emberChance: 0.32, glowScale: 1.35, glowBoost: 1.18, nightGlow: 0.12, glowTint: 0xff8a36, coals: false, smokeChance: 0, crackle: 0.86 },
   3: { flame: 1.65, tongues: 4, emberChance: 0.5, glowScale: 1.75, glowBoost: 1.36, nightGlow: 0.16, glowTint: 0xffa042, coals: true, smokeChance: 0.045, crackle: 1 },
+  4: { flame: 1.78, tongues: 4, emberChance: 0.56, glowScale: 1.95, glowBoost: 1.45, nightGlow: 0.18, glowTint: 0xffaa4a, coals: true, smokeChance: 0.052, crackle: 1 },
 };
 
 /** Gentle stroll pace for the arrival walk out of the stairwell */
@@ -631,6 +633,8 @@ interface HotspotNode {
   interacted: boolean;
   /** Station hotspots: floor blueprint shown while the station is still unbuilt (tier 0) */
   blueprint: Graphics | null;
+  /** Fire pit T4 Sheltered Hearth overhead stone/slate rain hood */
+  fireHood: Graphics | null;
   /** Station hotspots: warm window / lantern glows for the current tier */
   glows: { sprite: Sprite; anchor: { x: number; y: number; size: number } }[];
   /** Flexible build slots: the slot this hotspot is (empty, or hosting a placed station) */
@@ -915,7 +919,7 @@ export class ShelterScene {
     }
     const nextWeather = this.sceneWeather(next);
     this.weatherLayer.setWeather(nextWeather, next.reduceMotion);
-    if (next.siteId === 'terrace' && this.fireLit && (nextWeather === 'rain' || nextWeather === 'wind')) {
+    if (next.siteId === 'terrace' && this.fireLit && isOpenAirFirepit(this.fireTier()) && (nextWeather === 'rain' || nextWeather === 'wind')) {
       this.extinguishFireFromWeather(nextWeather, true);
     }
     const desired = this.sleepMode ? PHASE_LIGHTING.night : PHASE_LIGHTING[next.dayPhase];
@@ -1040,7 +1044,7 @@ export class ShelterScene {
 
   /**
    * Spend materials & advance the rooftop terrace restoration stage (e.g. Stage 1 → Stage 2),
-   * swapping the backdrop smoothly beneath built structures and unlocking stage slots.
+   * swapping the backdrop smoothly beneath built structures and unlocking stage slots/stations.
    */
   restoreTerraceStage(nextStage: TerraceStage = 2): boolean {
     if (this.disposed || this.state.siteId !== 'terrace') return false;
@@ -1053,11 +1057,43 @@ export class ShelterScene {
     for (const hs of this.hotspots) {
       if (hs.slot) this.applySlot(hs, false);
     }
+    for (const station of this.sceneConfig?.stations ?? []) {
+      if (station.assignableId) continue;
+      const hs = this.stationHotspot(station);
+      if (hs) this.applyStationTier(hs, station, false);
+    }
+    this.syncShelterSpots();
     this.refreshStationLabels();
     this.emitStationState();
     this.layout();
     this.applyLighting();
     return true;
+  }
+
+  /** Settle the Traveler peacefully reading right beside the Fire Pit after restoring the terrace */
+  settleByFirepitReading(): void {
+    if (this.disposed || this.state.siteId !== 'terrace') return;
+    const fp = this.firepitNode();
+    const base = fp?.config.position ?? { x: 0.497, y: 0.765 };
+    const stand = fp?.config.standOffset ?? { dx: -0.056, dy: 0.014 };
+    const pos = this.clampFloorTarget(base.x + stand.dx, base.y + stand.dy);
+    this.walkingTo = null;
+    this.walkSpeed = null;
+    this.pendingCallback = null;
+    if (this.sleepingInShelter) {
+      this.setHotspotSprite(this.sleepingInShelter.node, this.sleepingInShelter.baseSprite);
+      this.sleepingInShelter = null;
+    }
+    this.travelerNode.visible = true;
+    this.sleepMode = false;
+    this.restingOnShelter = false;
+    this.sleepZ = null;
+    this.interactionLock = false;
+    this.targetX = pos.x;
+    this.targetY = pos.y;
+    this.travelerFlipped = false;
+    this.setPose('read');
+    this.layoutTraveler();
   }
 
   /**
@@ -1160,7 +1196,7 @@ export class ShelterScene {
       return true;
     }
 
-    if (action === 'primary' && hs.config.type === 'firepit' && !this.fireLit && this.sceneWeather(this.state) === 'rain') {
+    if (action === 'primary' && hs.config.type === 'firepit' && !this.fireLit && this.sceneWeather(this.state) === 'rain' && isOpenAirFirepit(this.fireTier())) {
       this.refuseWetFireLighting(hs);
       return false;
     }
@@ -1531,7 +1567,9 @@ export class ShelterScene {
         this.travelerSprite = sprite;
         this.travelerNode.addChild(sprite);
 
-        if (old && !this.state.reduceMotion) {
+        const shouldCrossfade =
+          Boolean(old && !this.state.reduceMotion && POSE_HEIGHT_SCALE[prevPose] === POSE_HEIGHT_SCALE[pose]);
+        if (shouldCrossfade && old) {
           this.travelerCrossfading = true;
           this.poseScaleMultiplier = 0.96;
           this.layoutTraveler(0, prevPose);
@@ -1559,6 +1597,7 @@ export class ShelterScene {
           };
           requestAnimationFrame(crossfade);
         } else {
+          /* Pose transitions across standing/kneeling/reading swap atomically on one frame so no standing afterimage flashes */
           this.travelerCrossfading = false;
           this.poseScaleMultiplier = 1;
           sprite.alpha = 1;
@@ -1651,6 +1690,7 @@ export class ShelterScene {
 
     let propShadow: Sprite | null = null;
     let propSprite: Sprite | null = null;
+    let fireHood: Graphics | null = null;
     let affordanceGlow: Sprite | null = null;
     const affordanceMotes: AffordanceMote[] = [];
     const wantsAffordance = cfg.type === 'weeds' || cfg.type === 'searchable';
@@ -1677,6 +1717,13 @@ export class ShelterScene {
       propSprite.eventMode = 'none';
       propSprite.filters = [this.propHarmonyFilter];
       root.addChild(propSprite);
+
+      if (cfg.id === 'firepit') {
+        fireHood = new Graphics();
+        fireHood.eventMode = 'none';
+        fireHood.visible = false;
+        root.addChild(fireHood);
+      }
 
       if (wantsAffordance) {
         for (let i = 0; i < MOTE_OFFSETS.length; i++) {
@@ -1718,6 +1765,7 @@ export class ShelterScene {
       hovered: false,
       interacted: false,
       blueprint,
+      fireHood,
       glows: [],
       slot,
     };
@@ -2055,7 +2103,10 @@ export class ShelterScene {
     useRestSpot: boolean,
     onArrive: () => void,
   ): void {
-    if ((this.sleepMode || this.restingOnShelter || this.sleepingInShelter) && node.config.type !== 'sleep') {
+    if (
+      (this.sleepMode || this.restingOnShelter || this.sleepingInShelter || this.currentPose === 'read') &&
+      (node.config.type !== 'sleep' || this.currentPose === 'read')
+    ) {
       this.wakeUp();
     }
 
@@ -2100,10 +2151,13 @@ export class ShelterScene {
 
   private onHotspotClick(node: HotspotNode): void {
     if (this.interactionLock || !this.entryDone) return;
-    /* An opened wooden crate reminds the player it needs an Axe */
+    if ((this.sleepMode || this.restingOnShelter || this.sleepingInShelter || this.currentPose === 'read') && node.config.type !== 'sleep') {
+      this.wakeUp();
+      this.setPose('idle');
+    }
+    /* An opened wooden crate reminds the player it needs an Axe (no overlapping dark canvas text under the pill) */
     if (this.isEmptiedCrate(node)) {
       playLocked();
-      this.showFloatingText(node.config.position, EMPTY_CRATE_NOTICE);
       this.onNotice?.(EMPTY_CRATE_NOTICE, '🪓');
       return;
     }
@@ -2312,7 +2366,7 @@ export class ShelterScene {
   }
 
   private extinguishFireFromWeather(weather: Weather, notify = true): void {
-    if (!this.fireLit || (weather !== 'rain' && weather !== 'wind')) return;
+    if (!this.fireLit || !isOpenAirFirepit(this.fireTier()) || (weather !== 'rain' && weather !== 'wind')) return;
     this.fireLit = false;
     this.terrace.fireLit = false;
     saveTerraceState(this.terrace);
@@ -2341,7 +2395,7 @@ export class ShelterScene {
 
   private interactFirepit(node: HotspotNode): void {
     if (!this.fireLit) {
-      if (this.sceneWeather(this.state) === 'rain') {
+      if (this.sceneWeather(this.state) === 'rain' && isOpenAirFirepit(this.fireTier())) {
         this.refuseWetFireLighting(node);
         this.setPose('idle');
         this.after(200, () => {
@@ -2636,7 +2690,8 @@ export class ShelterScene {
   }
 
   private wakeUp(): void {
-    if (!this.sleepMode && !this.restingOnShelter && !this.sleepingInShelter) return;
+    const isReadingPose = this.currentPose === 'read';
+    if (!this.sleepMode && !this.restingOnShelter && !this.sleepingInShelter && !isReadingPose) return;
     if (this.sleepingInShelter) {
       this.setHotspotSprite(this.sleepingInShelter.node, this.sleepingInShelter.baseSprite);
       this.sleepingInShelter = null;
@@ -2645,6 +2700,9 @@ export class ShelterScene {
     this.sleepMode = false;
     this.restingOnShelter = false;
     this.sleepZ = null;
+    if (isReadingPose) {
+      this.setPose('idle');
+    }
     this.startLightingTween(PHASE_LIGHTING[this.state.dayPhase]);
     this.layoutTraveler();
   }
@@ -2677,8 +2735,12 @@ export class ShelterScene {
     return hs.config.station ? this.sceneConfig?.stations?.find((s) => s.id === hs.config.station) : undefined;
   }
 
-  /** The hotspot a station currently lives on (fixed hotspot, or the build slot it was placed in) */
+  /** The hotspot a station currently lives on (prefer fixed `hotspotId` when present, otherwise build slot) */
   private stationHotspot(station: StationConfig): HotspotNode | undefined {
+    if (station.hotspotId) {
+      const fixed = this.hotspots.find((h) => h.config.id === station.hotspotId);
+      if (fixed) return fixed;
+    }
     return this.hotspots.find((h) => h.config.station === station.id);
   }
 
@@ -2757,6 +2819,7 @@ export class ShelterScene {
     const flipX = station.id === 'shelter' ? this.terrace.shelterFlipX : hs.config.flipX;
 
     if (!cfg) {
+      const stageUnlocked = this.stageForBackdrop() >= (station.minStage ?? 1);
       hs.config = {
         ...hs.config,
         position,
@@ -2768,9 +2831,11 @@ export class ShelterScene {
         restOffset: shelterSpot ? shelterSpot.restOffset : hs.config.restOffset,
       };
       hs.spriteSrc = '';
+      hs.root.visible = station.id === 'shelter' ? hs.root.visible : stageUnlocked;
+      hs.root.eventMode = station.id === 'shelter' ? hs.root.eventMode : (stageUnlocked ? 'static' : 'none');
       if (hs.propSprite) hs.propSprite.visible = false;
       if (hs.propShadow) hs.propShadow.visible = false;
-      if (hs.blueprint) hs.blueprint.visible = station.id !== 'shelter';
+      if (hs.blueprint) hs.blueprint.visible = station.id !== 'shelter' && stageUnlocked;
     } else {
       hs.config = {
         ...hs.config,
@@ -2787,6 +2852,8 @@ export class ShelterScene {
             : (cfg.standOffset ?? hs.config.standOffset),
         restOffset: shelterSpot ? shelterSpot.restOffset : (cfg.restOffset ?? hs.config.restOffset),
       };
+      hs.root.visible = true;
+      hs.root.eventMode = 'static';
       if (hs.blueprint) hs.blueprint.visible = false;
       if (hs.propSprite) hs.propSprite.visible = true;
       this.setHotspotSprite(hs, cfg.sprite, () => {
@@ -2851,7 +2918,7 @@ export class ShelterScene {
     hs.spriteSrc = '';
     if (hs.propSprite) hs.propSprite.visible = false;
     if (hs.propShadow) hs.propShadow.visible = false;
-    const unlocked = this.stageForBackdrop() >= 2;
+    const unlocked = this.stageForBackdrop() >= 3;
     hs.root.visible = unlocked;
     hs.root.eventMode = unlocked ? 'static' : 'none';
     if (hs.blueprint) hs.blueprint.visible = unlocked;
@@ -3255,7 +3322,7 @@ export class ShelterScene {
     const ts = this.terrace;
     const weatherNow = this.sceneWeather(this.state);
 
-    if (ts.fireLit && (weatherNow === 'rain' || weatherNow === 'wind')) {
+    if (ts.fireLit && isOpenAirFirepit(this.fireTier()) && (weatherNow === 'rain' || weatherNow === 'wind')) {
       ts.fireLit = false;
       saveTerraceState(ts);
       this.fireLit = false;
@@ -3387,10 +3454,19 @@ export class ShelterScene {
         const pW = hs.propSprite.texture.width * pScale;
         this.layoutHotspotShadow(hs, pW);
         this.layoutHotspotAffordance(hs, pW, pH);
+        if (hs.fireHood) {
+          if (this.tierOf('firepit') >= 4 && hs.propSprite.visible) {
+            this.drawFirepitShelterHood(hs.fireHood, pW, pH);
+            hs.fireHood.visible = true;
+          } else {
+            hs.fireHood.visible = false;
+          }
+        }
         const hitRadius = Math.max(26, Math.max(pW, pH) * 0.52);
         hs.root.hitArea = new Circle(0, -pH * 0.48, hitRadius);
-      } else if (hs.propShadow) {
-        hs.propShadow.visible = false;
+      } else {
+        if (hs.propShadow) hs.propShadow.visible = false;
+        if (hs.fireHood) hs.fireHood.visible = false;
         this.hideHotspotAffordance(hs);
       }
       if (hs.glows.length) this.layoutStationGlows(hs);
@@ -3623,7 +3699,7 @@ export class ShelterScene {
 
   private fireTier(): FirepitTier {
     if (this.state.siteId !== 'terrace') return 3;
-    return Math.max(1, Math.min(3, this.terrace.firepitTier)) as FirepitTier;
+    return Math.max(1, Math.min(4, this.terrace.firepitTier)) as FirepitTier;
   }
 
   private fireProfile(): FireProfile {
@@ -3813,6 +3889,40 @@ export class ShelterScene {
     sh.alpha = node.propSprite.alpha * 0.28;
   }
 
+  private drawFirepitShelterHood(g: Graphics, pW: number, pH: number): void {
+    g.clear();
+    const halfSpan = Math.max(26, pW * 0.56);
+    const postW = Math.max(4, pW * 0.085);
+    const postBaseY = -pH * 0.34;
+    const roofY = -pH * 1.18;
+    const peakY = -pH * 1.5;
+
+    /* Two weathered timber posts behind/beside the stone ring */
+    g.roundRect(-halfSpan + postW * 0.4, roofY, postW, postBaseY - roofY, 2)
+      .fill(0x5c4734)
+      .stroke({ color: 0x38281b, width: 1.4 });
+    g.roundRect(halfSpan - postW * 1.4, roofY, postW, postBaseY - roofY, 2)
+      .fill(0x5c4734)
+      .stroke({ color: 0x38281b, width: 1.4 });
+
+    /* Shallow sloped slate/tin rain-hood canopy keeping rain and gusts off the embers */
+    g.moveTo(-halfSpan - postW, roofY + 3)
+      .lineTo(0, peakY)
+      .lineTo(halfSpan + postW, roofY + 3)
+      .lineTo(halfSpan + postW * 0.4, roofY - 5)
+      .lineTo(0, peakY - 7)
+      .lineTo(-halfSpan - postW * 0.4, roofY - 5)
+      .closePath()
+      .fill(0x746558)
+      .stroke({ color: 0x38281b, width: 1.6 });
+
+    /* Subtle warm sunlit slate highlight along the ridge */
+    g.moveTo(-halfSpan * 0.72, roofY - 2)
+      .lineTo(0, peakY - 4)
+      .lineTo(halfSpan * 0.72, roofY - 2)
+      .stroke({ color: 0xb2a290, width: 1.5, alpha: 0.75 });
+  }
+
   private isAffordanceActive(node: HotspotNode): boolean {
     if (this.state.siteId !== 'terrace') return false;
     if (node.config.type !== 'weeds' && node.config.type !== 'searchable') return false;
@@ -3910,6 +4020,12 @@ export class ShelterScene {
 
   private computePropTint(node: HotspotNode, overcast: number): number {
     let [r, g, b] = this.computeAmbientRgb(overcast);
+    /* Gently warm Fire Pit T1's pale cool ash rim so it blends smoothly onto tan rooftop concrete */
+    if (node.config.station === 'firepit' && this.tierOf('firepit') <= 1 && !node.hovered) {
+      r *= 0.91;
+      g *= 0.84;
+      b *= 0.75;
+    }
     if (node.config.type === 'searchable' && node.interacted && !node.config.clearsWhenSearched && !node.config.propSpriteAfter) {
       r *= ((SEARCHED_TINT >> 16) & 0xff) / 255;
       g *= ((SEARCHED_TINT >> 8) & 0xff) / 255;

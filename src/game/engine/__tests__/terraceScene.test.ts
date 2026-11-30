@@ -107,7 +107,8 @@ describe('parseTerraceState', () => {
 
   it.each([
     ['firepitTier', 2, 2],
-    ['firepitTier', 4, 1],
+    ['firepitTier', 4, 4],
+    ['firepitTier', 5, 1],
     ['firepitTier', '3', 1],
     ['shelterTier', 0, 0],
     ['shelterTier', 4, 4],
@@ -499,6 +500,32 @@ describe('downstairs floor spot resets & failedTodaySpots', () => {
       clearSpy.mockRestore();
 
       expect(loadTerraceState().fireLit).toBe(true);
+    });
+
+    it('keeps T4 Sheltered Hearth fires lit in Rain and Wind and supports explicit setWeather clear', () => {
+      const shelteredLit = { ...freshTerraceState(3), terraceStage: 2 as const, firepitTier: 4, fireLit: true };
+      expect(extinguishOpenFireInWeather(shelteredLit, 'rain')).toEqual({ state: shelteredLit, extinguished: false });
+      expect(extinguishOpenFireInWeather(shelteredLit, 'wind')).toEqual({ state: shelteredLit, extinguished: false });
+
+      useGameStore.getState().chooseSite('terrace');
+      saveTerraceState({ ...freshTerraceState(15), terraceStage: 2, firepitTier: 4, fireLit: true });
+      const rainSpy = vi.spyOn(Math, 'random').mockReturnValue(0.6);
+      useGameStore.getState().sleepAtShelter();
+      rainSpy.mockRestore();
+      expect(loadTerraceState().fireLit).toBe(true);
+      expect(useGameStore.getState().notices.at(-1)?.body).not.toContain('doused your open fire pit');
+
+      saveTerraceState({ ...freshTerraceState(15), terraceStage: 2, firepitTier: 4, fireLit: true });
+      const windSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9);
+      useGameStore.getState().sleepAtShelter();
+      windSpy.mockRestore();
+      expect(loadTerraceState().fireLit).toBe(true);
+      expect(useGameStore.getState().notices.at(-1)?.body).not.toContain('blew out your open fire pit');
+
+      useGameStore.getState().setWeather('rain');
+      expect(useGameStore.getState().weather).toBe('rain');
+      useGameStore.getState().setWeather('clear');
+      expect(useGameStore.getState().weather).toBe('clear');
     });
   });
 });

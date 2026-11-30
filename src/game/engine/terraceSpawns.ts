@@ -8,11 +8,13 @@ import {
   TERRACE_CARDBOARD_IDS,
   TERRACE_CRATE_IDS,
   TERRACE_SPAWN_RULES,
+  TERRACE_STAGE2_SPAWN_RULES,
   TERRACE_WEED_IDS,
   TERRACE_WEED_SOCKETS,
   TERRACE_WEED_VARIANTS,
   WIND_CARDBOARD_VARIANTS,
   depthScale,
+  terraceScene,
   terraceVariantConfig,
   isBoxVariant,
   type SpawnZoneRect,
@@ -22,6 +24,7 @@ import {
   type TerraceSpawns,
   type TerraceWeedVariant,
 } from '../data/scenes/terrace.ts';
+import type { TerraceStage } from '../data/media.ts';
 import type { Weather } from '../types/game.ts';
 
 export type Rng = () => number;
@@ -78,42 +81,70 @@ function isClearOfStructures(x: number, y: number, r: number): boolean {
   return keepClear.every((z) => stageDist({ x, y }, z) >= z.r + r);
 }
 
+/** Whether a point of radius `r` clears the open Stage 2+ floor, walls, Barrel, Shelter, Hearth & Stairwell */
+function isClearStage2Floor(x: number, y: number, r: number): boolean {
+  const { bounds, noSpawn, keepClear: kc } = TERRACE_STAGE2_SPAWN_RULES;
+  if (x < bounds.xMin || x > bounds.xMax || y < bounds.yMin || y > bounds.yMax) return false;
+  const rx = r / aspect;
+  for (const z of noSpawn) {
+    if (x > z.xMin - rx && x < z.xMax + rx && y > z.yMin - r && y < z.yMax + r) return false;
+  }
+  for (const ob of terraceScene.obstacles ?? []) {
+    if (ob.shape === 'ellipse') {
+      const dx = (x - ob.x) / (ob.rx + rx);
+      const dy = (y - ob.y) / (ob.ry + r);
+      if (dx * dx + dy * dy < 1) return false;
+    } else if (x > ob.xMin - rx && x < ob.xMax + rx && y > ob.yMin - r && y < ob.yMax + r) {
+      return false;
+    }
+  }
+  return kc.every((z) => stageDist({ x, y }, z) >= z.r + r);
+}
+
 /** Distance from the curated Stage 1 courtyard edge envelope */
 export function perimeterDistance(x: number, y: number): number {
   return Math.min(y - 0.496, 0.972 - y, (0.93 - x) * aspect, (x - 0.2) * aspect);
 }
 
-function isSpawnClear(spawn: TerracePropSpawn): boolean {
+function isSpawnClear(spawn: TerracePropSpawn, stage: TerraceStage = 1): boolean {
   const r = spawnRadius(spawn);
+  if (stage >= 2) {
+    return isClearStage2Floor(spawn.x, spawn.y, r);
+  }
   if (isBoxVariant(spawn.variant)) {
     return boxZoneIndex(spawn) >= 0 && isClearOfStructures(spawn.x, spawn.y, r);
   }
   return weedSocketIndex(spawn) >= 0 && isClearOfStructures(spawn.x, spawn.y, r);
 }
 
-function crowds(a: TerracePropSpawn, b: TerracePropSpawn): boolean {
-  if (!isBoxVariant(a.variant) && !isBoxVariant(b.variant) && matchesSocket(a, b)) return true;
-  return stageDist(a, b) < spawnRadius(a) + spawnRadius(b) + gap;
+function crowds(a: TerracePropSpawn, b: TerracePropSpawn, stage: TerraceStage = 1): boolean {
+  if (stage <= 1) {
+    if (!isBoxVariant(a.variant) && !isBoxVariant(b.variant) && matchesSocket(a, b)) return true;
+    return stageDist(a, b) < spawnRadius(a) + spawnRadius(b) + gap;
+  }
+  const minSep = Math.max(TERRACE_STAGE2_SPAWN_RULES.minDist, spawnRadius(a) + spawnRadius(b) + 0.025);
+  return stageDist(a, b) < minSep;
 }
 
 /**
- * Every rule a Stage 1 layout must satisfy: both wooden crates and all 6 weeds present
- * (cartons optional), every weed seated cleanly on one of the 13 measured weed sockets,
- * every crate/carton inside one of the 4 measured box zones, clear of fixed stations and
- * never crowding each other. Returns human-readable problems (empty = valid).
+ * Every rule a layout must satisfy:
+ * - **Stage 1:** weeds seated strictly on the 13 measured crack sockets, boxes/crates strictly
+ *   inside the 4 measured rectangular zones, clear of Shelter/Fire Pit and never crowding.
+ * - **Stage 2+:** weeds and boxes scatter freely across the open Stage 2 courtyard clear of
+ *   Shelter, Fire Pit, Water Barrel, Stairwell, and each other with anti-clumping separation.
  */
-export function findSpawnProblems(spawns: TerraceSpawns): string[] {
+export function findSpawnProblems(spawns: TerraceSpawns, stage: TerraceStage = 1): string[] {
   const problems: string[] = [];
   for (const id of [...TERRACE_CRATE_IDS, ...TERRACE_WEED_IDS]) {
     if (!spawns[id]) problems.push(`${id} is missing`);
   }
   const ids = SPAWN_IDS.filter((id) => spawns[id]);
   for (const id of ids) {
-    if (!isSpawnClear(spawns[id])) problems.push(`${id} overlaps scenery or leaves the floor`);
+    if (!isSpawnClear(spawns[id], stage)) problems.push(`${id} overlaps scenery or leaves the floor`);
   }
   for (let i = 0; i < ids.length; i++) {
     for (let j = i + 1; j < ids.length; j++) {
-      if (crowds(spawns[ids[i]], spawns[ids[j]])) {
+      if (crowds(spawns[ids[i]], spawns[ids[j]], stage)) {
         problems.push(`${ids[i]} crowds ${ids[j]}`);
       }
     }
@@ -129,6 +160,7 @@ interface PlaceOptions {
   /** Props already on the rooftop that the new one must not crowd */
   others: readonly TerracePropSpawn[];
   rng: Rng;
+  stage?: TerraceStage;
   scale?: number;
   flipX?: boolean;
   avoidPoint?: TerracePoint;
@@ -158,8 +190,8 @@ function placeWeedAtSocket({ variant, others, rng, scale, flipX, avoidPoint }: P
       scale: s,
       flipX: flip,
     };
-    if (!isSpawnClear(spawn)) continue;
-    if (others.some((o) => crowds(o, spawn))) continue;
+    if (!isSpawnClear(spawn, 1)) continue;
+    if (others.some((o) => crowds(o, spawn, 1))) continue;
     return spawn;
   }
   return null;
@@ -179,21 +211,40 @@ function placeBoxInZone({ variant, others, rng, scale, flipX }: PlaceOptions): T
     const x = zone.xMin + rng() * (zone.xMax - zone.xMin);
     const y = zone.yMin + rng() * (zone.yMax - zone.yMin);
     const spawn: TerracePropSpawn = { x, y, variant, scale: s, flipX: flip };
-    if (!isSpawnClear(spawn)) continue;
-    if (others.some((o) => crowds(o, spawn))) continue;
+    if (!isSpawnClear(spawn, 1)) continue;
+    if (others.some((o) => crowds(o, spawn, 1))) continue;
+    return spawn;
+  }
+  return null;
+}
+
+function placeOpenCourtyardProp({ variant, others, rng, stage = 2, scale, flipX, avoidPoint }: PlaceOptions): TerracePropSpawn | null {
+  const s = scale ?? 0.92 + rng() * 0.16;
+  const flip = flipX ?? rng() < 0.5;
+  const { bounds } = TERRACE_STAGE2_SPAWN_RULES;
+
+  for (let attempt = 0; attempt < MAX_BOX_SAMPLES; attempt++) {
+    const x = bounds.xMin + rng() * (bounds.xMax - bounds.xMin);
+    const y = bounds.yMin + rng() * (bounds.yMax - bounds.yMin);
+    if (avoidPoint && stageDist({ x, y }, avoidPoint) < 0.08) continue;
+    const spawn: TerracePropSpawn = { x, y, variant, scale: s, flipX: flip };
+    if (!isSpawnClear(spawn, stage)) continue;
+    if (others.some((o) => crowds(o, spawn, stage))) continue;
     return spawn;
   }
   return null;
 }
 
 function placeProp(opts: PlaceOptions): TerracePropSpawn | null {
+  const stage = opts.stage ?? 1;
+  if (stage >= 2) return placeOpenCourtyardProp(opts);
   return isBoxVariant(opts.variant) ? placeBoxInZone(opts) : placeWeedAtSocket(opts);
 }
 
 /** Cartons on the roof at the start of a run */
 export const STARTING_CARDBOARD = { min: 1, max: 2 } as const;
 
-function tryLayout(rng: Rng): TerraceSpawns | null {
+function tryLayout(rng: Rng, stage: TerraceStage): TerraceSpawns | null {
   const placed: TerracePropSpawn[] = [];
   const spawns: TerraceSpawns = {};
 
@@ -210,7 +261,7 @@ function tryLayout(rng: Rng): TerraceSpawns | null {
   ];
 
   for (const { id, variant } of plan) {
-    const spawn = placeProp({ variant, others: placed, rng });
+    const spawn = placeProp({ variant, others: placed, rng, stage });
     if (!spawn) return null;
     placed.push(spawn);
     spawns[id] = spawn;
@@ -219,15 +270,16 @@ function tryLayout(rng: Rng): TerraceSpawns | null {
 }
 
 /**
- * Fresh randomized Terrace layout: the 2 heavy wooden crates (one of each crate sprite)
- * and 1–2 light cardboard cartons placed inside the 4 measured box zones, plus 6 weeds
- * seated exclusively on unused sockets from the 13 measured crack/parapet sockets.
- * Falls back to the hand-placed Stage 1 layout if no fit is found.
+ * Fresh randomized Terrace layout. Stage 1 locks strictly to the 13 weed sockets & 4 box zones;
+ * Stage 2+ scatters smoothly across the open courtyard clear of Shelter, Fire Pit, Water Barrel, and Stairwell.
  */
-export function generateTerraceSpawns(seed: number = Math.floor(Math.random() * 2 ** 32)): TerraceSpawns {
+export function generateTerraceSpawns(
+  seed: number = Math.floor(Math.random() * 2 ** 32),
+  stage: TerraceStage = 1,
+): TerraceSpawns {
   const rng = seededRng(seed);
   for (let attempt = 0; attempt < MAX_LAYOUT_ATTEMPTS; attempt++) {
-    const layout = tryLayout(rng);
+    const layout = tryLayout(rng, stage);
     if (layout) return layout;
   }
   return structuredClone(DEFAULT_TERRACE_SPAWNS);
@@ -236,24 +288,27 @@ export function generateTerraceSpawns(seed: number = Math.floor(Math.random() * 
 const SPAWN_IDS: readonly string[] = [...TERRACE_BOX_IDS, ...TERRACE_WEED_IDS];
 
 /**
- * Keep every valid prop where it is and move only the ones that sit off-socket,
- * outside the 4 zones, overlap fixed scenery, or crowd another prop.
- * Returns the same object when nothing needs to move.
+ * Keep every valid prop where it is and move only the ones that are invalid for `stage`
+ * or crowd another prop. Returns the same object when nothing needs to move.
  */
-export function repairTerraceSpawns(spawns: TerraceSpawns, rng: Rng = Math.random): TerraceSpawns {
-  if (findSpawnProblems(spawns).length === 0) return spawns;
+export function repairTerraceSpawns(
+  spawns: TerraceSpawns,
+  rng: Rng = Math.random,
+  stage: TerraceStage = 1,
+): TerraceSpawns {
+  if (findSpawnProblems(spawns, stage).length === 0) return spawns;
   const fixed: TerraceSpawns = { ...spawns };
   const kept: TerracePropSpawn[] = [];
   const misplaced: string[] = [];
   for (const id of SPAWN_IDS) {
     const s = spawns[id];
     if (!s) continue;
-    if (isSpawnClear(s) && !kept.some((k) => crowds(k, s))) kept.push(s);
+    if (isSpawnClear(s, stage) && !kept.some((k) => crowds(k, s, stage))) kept.push(s);
     else misplaced.push(id);
   }
   for (const id of misplaced) {
     const s = spawns[id];
-    const moved = placeProp({ variant: s.variant, others: kept, rng, scale: s.scale, flipX: s.flipX });
+    const moved = placeProp({ variant: s.variant, others: kept, rng, stage, scale: s.scale, flipX: s.flipX });
     if (!moved) return spawns;
     fixed[id] = moved;
     kept.push(moved);
@@ -281,6 +336,7 @@ export interface RegrowableRooftop {
   spawns: TerraceSpawns | null;
   clearedWeeds: string[];
   searchedBoxes: string[];
+  terraceStage?: TerraceStage;
 }
 
 export interface RegrowOutcome<T extends RegrowableRooftop> {
@@ -297,15 +353,15 @@ function pick<T>(items: readonly T[], rng: Rng): T {
 
 /**
  * A new morning on the rooftop, shaped only by the night's `weather`:
- * - **clear:** 1 cleared weed patch sprouts back into an unused crack socket; no boxes;
- * - **rain:** 2–3 cleared weed patches sprout back into unused crack sockets; no boxes;
- * - **wind:** 1–2 light cardboard cartons blow into the 4 measured box zones (up to 3 total); no weeds.
+ * - **Stage 1:** regrown weeds pick exclusively from unused exact Stage 1 sockets; wind cartons pick the 4 box zones.
+ * - **Stage 2+:** regrown weeds & wind cartons scatter cleanly across the open courtyard clear of stations and each other.
  */
 export function regrowTerraceSpawns<T extends RegrowableRooftop>(
   state: T,
   weather: Weather = 'clear',
   rng: Rng = Math.random,
 ): RegrowOutcome<T> {
+  const stage: TerraceStage = state.terraceStage ?? 1;
   const spawns: TerraceSpawns = structuredClone(state.spawns ?? DEFAULT_TERRACE_SPAWNS);
   const cleared = state.clearedWeeds.filter((id) => (TERRACE_WEED_IDS as readonly string[]).includes(id) && spawns[id]);
   const regrownWeeds: string[] = [];
@@ -317,6 +373,7 @@ export function regrowTerraceSpawns<T extends RegrowableRooftop>(
       variant,
       others,
       rng,
+      stage,
       avoidPoint: spawns[id],
     });
     if (!spawn) return false;

@@ -3,7 +3,8 @@ import type { ShelterCanvasHandle } from '../game/renderer/ShelterCanvas.tsx';
 import type { ContainerMenuRequest, SceneHoverLabel, SceneStationState } from '../game/renderer/shelterScene.ts';
 import { useGameStore } from '../game/store/useGameStore.ts';
 import { SITES } from '../game/data/sites.ts';
-import { UI_ASSETS } from '../game/data/media.ts';
+import { UI_ASSETS, travelerSpriteSrc } from '../game/data/media.ts';
+import { RESOURCE_MAP } from '../game/data/resources.ts';
 import { getSceneConfig } from '../game/data/scenes/index.ts';
 import { MENDING_PERKS } from '../game/data/recipes.ts';
 import type { StationId } from '../game/data/scenes/types.ts';
@@ -67,6 +68,7 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
   const weather = useGameStore((s) => s.weather);
   const resources = useGameStore((s) => s.resources);
   const reduceMotion = useGameStore((s) => s.reduceMotion);
+  const travelerGender = useGameStore((s) => s.travelerGender);
   const pushNotice = useGameStore((s) => s.pushNotice);
 
   const prevResourcesRef = useRef(resources);
@@ -86,7 +88,10 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
   useHudStageFrame(stage);
   const [hoverLabel, setHoverLabel] = useState<SceneHoverLabel | null>(null);
   const [elevatorOpen, setElevatorOpen] = useState(false);
-  const [restoreChecklistOpen, setRestoreChecklistOpen] = useState(false);
+  const [restoreHoverOpen, setRestoreHoverOpen] = useState(false);
+  const [restorePinnedOpen, setRestorePinnedOpen] = useState(false);
+  const restoreChecklistOpen = restoreHoverOpen || restorePinnedOpen;
+  const restoreWrapRef = useRef<HTMLDivElement>(null);
   const [restoringStage, setRestoringStage] = useState<'idle' | 'glow' | 'reveal'>('idle');
   const restoreTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -145,7 +150,8 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
     setPropMenu(null);
     setSlotMenu(null);
     setContainerMenu(null);
-    setRestoreChecklistOpen(false);
+    setRestoreHoverOpen(false);
+    setRestorePinnedOpen(false);
     setPopover({ station, anchor });
   }, []);
 
@@ -154,7 +160,8 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
     setPopover(null);
     setSlotMenu(null);
     setContainerMenu(null);
-    setRestoreChecklistOpen(false);
+    setRestoreHoverOpen(false);
+    setRestorePinnedOpen(false);
     setPropMenu({ stationId, anchor });
   }, []);
 
@@ -163,7 +170,8 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
     setPopover(null);
     setPropMenu(null);
     setContainerMenu(null);
-    setRestoreChecklistOpen(false);
+    setRestoreHoverOpen(false);
+    setRestorePinnedOpen(false);
     setSlotMenu({ slotId, anchor });
   }, []);
 
@@ -172,7 +180,8 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
     setPopover(null);
     setPropMenu(null);
     setSlotMenu(null);
-    setRestoreChecklistOpen(false);
+    setRestoreHoverOpen(false);
+    setRestorePinnedOpen(false);
     setContainerMenu(menu);
   }, []);
 
@@ -189,6 +198,24 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
       restoreTimersRef.current.forEach(clearTimeout);
     };
   }, []);
+
+  useEffect(() => {
+    if (!restorePinnedOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (restoreWrapRef.current && !restoreWrapRef.current.contains(e.target as Node)) {
+        setRestorePinnedOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRestorePinnedOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [restorePinnedOpen]);
 
   useEffect(() => {
     if (!stationState?.movingShelter) return;
@@ -210,7 +237,8 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
       setPropMenu(null);
       setSlotMenu(null);
       setContainerMenu(null);
-      setRestoreChecklistOpen(false);
+      setRestoreHoverOpen(false);
+      setRestorePinnedOpen(false);
       setElevatorOpen(true);
       return false;
     },
@@ -292,28 +320,33 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
     if (restoringStage !== 'idle' || !stationState || stationState.terraceStage !== 1) return;
     if (!stage2Ready) {
       playLocked();
-      setRestoreChecklistOpen((v) => !v);
+      setRestorePinnedOpen((pinned) => !pinned);
       return;
     }
     setPopover(null);
     setPropMenu(null);
     setSlotMenu(null);
     setContainerMenu(null);
-    setRestoreChecklistOpen(false);
+    setRestoreHoverOpen(false);
+    setRestorePinnedOpen(false);
     setRestoringStage('glow');
     playClaim();
 
     const timers = restoreTimersRef.current;
     timers.forEach(clearTimeout);
     restoreTimersRef.current = [];
-    const swapAt = reduceMotion ? 220 : 950;
-    const revealAt = reduceMotion ? 900 : 2350;
-    const doneAt = reduceMotion ? 1150 : 3050;
+    const swapAt = reduceMotion ? 320 : 1750;
+    const revealAt = reduceMotion ? 860 : 3050;
+    const doneAt = reduceMotion ? 1150 : 3750;
 
     restoreTimersRef.current.push(
       setTimeout(() => {
         const ok = canvasRef.current?.restoreTerraceStage(2) ?? false;
-        if (ok) playWaterChime();
+        if (ok) {
+          useGameStore.getState().setWeather('clear');
+          canvasRef.current?.settleByFirepitReading();
+          playWaterChime();
+        }
       }, swapAt),
       setTimeout(() => {
         setRestoringStage('reveal');
@@ -323,8 +356,8 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
         enqueueCallout('Floor 2 Unlocked in Elevator!', 'build', 28);
         pushNotice({
           icon: '🛎️',
-          title: 'Floor 2 is now accessible by elevator',
-          body: 'The cracked concrete is cleared and four new terrace build spots await.',
+          title: 'Stage 2 · Terrace Restored & Floor 2 Open',
+          body: 'The rubble is cleared. Rainwater Barrel is ready by the stairwell, and the elevator reaches Floor 2.',
           tone: 'unlock',
         });
       }, doneAt),
@@ -382,20 +415,19 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
       {/* Stage 1 milestone prompt: gentle antique-brass Restore Terrace button + checklist */}
       {chosenSite === 'terrace' && currentStage === 1 && stationState && restoringStage === 'idle' && (
         <div
+          ref={restoreWrapRef}
           className="ows-restore-wrap"
-          onMouseLeave={() => setRestoreChecklistOpen(false)}
+          onMouseEnter={() => setRestoreHoverOpen(true)}
+          onMouseLeave={() => setRestoreHoverOpen(false)}
         >
           <button
             type="button"
             className={`ows-pill ows-restore-btn ${stage2Ready ? 'ows-restore-btn--ready' : ''}`}
             aria-expanded={restoreChecklistOpen}
             aria-describedby="ows-restore-checklist"
-            onMouseEnter={() => {
-              playHover();
-              setRestoreChecklistOpen(true);
-            }}
-            onFocus={() => setRestoreChecklistOpen(true)}
-            onBlur={() => setRestoreChecklistOpen(false)}
+            onMouseEnter={playHover}
+            onFocus={() => setRestoreHoverOpen(true)}
+            onBlur={() => setRestoreHoverOpen(false)}
             onClick={handleRestoreTerrace}
           >
             <span aria-hidden="true">✨</span>
@@ -421,7 +453,8 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
               ))}
             </ul>
             <p className="ows-restore-checklist__cost">
-              Cost: {TERRACE_STAGE_2_COST.timber} 🪵 · {TERRACE_STAGE_2_COST.stone} 🪨 · {TERRACE_STAGE_2_COST.cloth} 🧶
+              Cost: {TERRACE_STAGE_2_COST.timber} 🪵 · {TERRACE_STAGE_2_COST.stone} 🪨 · {TERRACE_STAGE_2_COST.cloth}{' '}
+              {RESOURCE_MAP.cloth.emoji}
             </p>
           </div>
         </div>
@@ -529,12 +562,44 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
           role="status"
           aria-live="polite"
         >
+          <div className="ows-timelapse-sky" aria-hidden="true" />
+          {!reduceMotion && (
+            <div className="ows-timelapse-stage" aria-hidden="true">
+              {[
+                { pose: 'walk' as const, x: '22%', y: '68%', delay: '0ms', flip: false },
+                { pose: 'search' as const, x: '37%', y: '71%', delay: '520ms', flip: false },
+                { pose: 'fix' as const, x: '56%', y: '65%', delay: '1080ms', flip: false },
+                { pose: 'reach' as const, x: '73%', y: '69%', delay: '1640ms', flip: true },
+                { pose: 'walk' as const, x: '45%', y: '73%', delay: '2200ms', flip: true },
+              ].map((beat, i) => (
+                <div
+                  key={i}
+                  className="ows-timelapse-beat"
+                  style={{
+                    left: beat.x,
+                    top: beat.y,
+                    animationDelay: beat.delay,
+                  }}
+                >
+                  <span className="ows-timelapse-dust" />
+                  <img
+                    src={travelerSpriteSrc(travelerGender, beat.pose)}
+                    alt=""
+                    width={96}
+                    height={150}
+                    draggable={false}
+                    className={`ows-timelapse-sprite${beat.flip ? ' ows-timelapse-sprite--flip' : ''}`}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
           <div className="ows-stage-restore-cutscene__card">
             <p className="ows-stage-restore-cutscene__caption">
               The rubble is gone. The concrete breathes again.
             </p>
             <p className="ows-stage-restore-cutscene__sub">
-              New terrace build spots unlocked · Floor 2 reachable by lift
+              Rainwater Barrel unlocked by the stairwell · Floor 2 reachable by lift
             </p>
           </div>
         </div>

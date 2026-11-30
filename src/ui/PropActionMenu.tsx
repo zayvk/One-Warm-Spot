@@ -270,7 +270,7 @@ export default function PropActionMenu({
                   {stationState.shelterFlipX ? '◀' : '▶'}
                 </span>
               </button>
-              {stationState.terraceStage >= 2 && (
+              {stationState.terraceStage >= 3 && (
                 <button
                   type="button"
                   className="ows-prop-menu__btn"
@@ -289,14 +289,14 @@ export default function PropActionMenu({
       case 'firepit': {
         if (!stationState.fireLit) {
           const hasTimber = (resources.timber ?? 0) >= 1;
-          const rainy = weather === 'rain';
+          const rainyBlocked = weather === 'rain' && tier < 4;
           return (
             <button
               type="button"
-              className={rainy ? 'ows-prop-menu__btn' : 'ows-prop-menu__btn ows-prop-menu__btn--primary'}
+              className={rainyBlocked ? 'ows-prop-menu__btn' : 'ows-prop-menu__btn ows-prop-menu__btn--primary'}
               disabled={!hasTimber || busy}
               title={
-                rainy
+                rainyBlocked
                   ? "It's too wet to light an open fire right now."
                   : hasTimber
                     ? 'Light fire pit (1 🪵)'
@@ -369,8 +369,11 @@ export default function PropActionMenu({
         )}
       </div>
 
-      {station.id === 'firepit' && !stationState.fireLit && weather === 'rain' && (
+      {station.id === 'firepit' && !stationState.fireLit && weather === 'rain' && tier < 4 && (
         <p className="ows-prop-menu__hint">It's too wet to light an open fire right now.</p>
+      )}
+      {station.id === 'firepit' && tier >= 4 && (
+        <p className="ows-prop-menu__hint">Sheltered stone hood keeps the flame lit in rain & wind.</p>
       )}
       {nextCfg && !nextAffordable && (
         <p className="ows-prop-menu__hint">{upgradeHint}</p>

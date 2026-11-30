@@ -44,7 +44,7 @@ const recipe = (id: string) => RECIPES.find((r) => r.id === id)!;
 const perk = (id: string) => MENDING_PERKS.find((p) => p.id === id)!;
 
 describe('station tiers', () => {
-  const expectedMax: StationTiers = { shelter: 4, firepit: 3, planter: 3, barrel: 3, grill: 4, sewing: 5 };
+  const expectedMax: StationTiers = { shelter: 4, firepit: 4, planter: 3, barrel: 3, grill: 4, sewing: 5 };
 
   it.each(TERRACE_STATIONS.map((s) => [s.id, s] as const))('%s upgrades one tier at a time until maxed', (id, station) => {
     let tier: number = station.baseTier;
@@ -67,7 +67,7 @@ describe('station tiers', () => {
       { timber: 3, cloth: 2 },
       { timber: 4, scrap: 2, stone: 2 },
     ]);
-    expect(costs.firepit.slice(1)).toEqual([{ timber: 2 }, { timber: 2, scrap: 1, stone: 2 }]);
+    expect(costs.firepit.slice(1)).toEqual([{ timber: 2 }, { timber: 2, scrap: 1, stone: 2 }, { timber: 3, scrap: 2, stone: 3 }]);
     expect(costs.planter[0]).toEqual({ timber: 1, seeds: 1 });
     expect(costs.grill[3]).toEqual({ timber: 4, scrap: 2, stone: 2 });
     expect(costs.sewing[4]).toEqual({ timber: 4, cloth: 3, scrap: 2 });
@@ -188,25 +188,41 @@ describe('grill cooking', () => {
 });
 
 describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
-  it('caps Stage 1 upgrades at Patched Cloth Lean-to & Stacked Logs and defers slot stations to Stage 2', () => {
+  it('caps Stage 1 upgrades, unlocks Water Barrel T1–T2 + T3–T4 Shelter/Firepit in Stage 2, and defers slot stations to Stage 3', () => {
     const shelter = TERRACE_STATIONS.find((s) => s.id === 'shelter')!;
     const firepit = TERRACE_STATIONS.find((s) => s.id === 'firepit')!;
+    const barrel = TERRACE_STATIONS.find((s) => s.id === 'barrel')!;
     const slotStations = TERRACE_STATIONS.filter((s) => Boolean(s.assignableId));
 
     expect(nextUnlockedStationTier(shelter, 0, 1)?.name).toBe('Ground Tarp');
     expect(nextUnlockedStationTier(shelter, 1, 1)?.name).toBe('Patched Cloth Lean-to');
     expect(nextUnlockedStationTier(shelter, 2, 1)).toBeNull();
     expect(nextUnlockedStationTier(shelter, 2, 2)?.name).toBe('Timber Shelter');
+    expect(nextUnlockedStationTier(shelter, 3, 2)?.tier).toBe(4);
 
     expect(nextUnlockedStationTier(firepit, 1, 1)?.name).toBe('Stacked Logs');
     expect(nextUnlockedStationTier(firepit, 2, 1)).toBeNull();
     expect(nextUnlockedStationTier(firepit, 2, 2)?.name).toBe('Stone-Ring Hearth');
+    expect(nextUnlockedStationTier(firepit, 3, 2)?.name).toBe('Sheltered Hearth');
 
+    /* Rainwater Barrel sits on its dedicated Stage 2 stairwell corner spot (T1–T2 in Stage 2, T3 in Stage 3) */
+    expect(barrel.hotspotId).toBe('rain-barrel');
+    expect(barrel.assignableId).toBeUndefined();
+    expect(isStationUnlockedForStage(barrel, 1)).toBe(false);
+    expect(isStationUnlockedForStage(barrel, 2)).toBe(true);
+    expect(nextUnlockedStationTier(barrel, 0, 1)).toBeNull();
+    expect(nextUnlockedStationTier(barrel, 0, 2)?.name).toBe('Bucket Catch');
+    expect(nextUnlockedStationTier(barrel, 1, 2)?.name).toBe('Covered Barrel');
+    expect(nextUnlockedStationTier(barrel, 2, 2)).toBeNull();
+    expect(nextUnlockedStationTier(barrel, 2, 3)?.tier).toBe(3);
+
+    expect(slotStations.map((s) => s.id).sort()).toEqual(['grill', 'planter', 'sewing']);
     for (const s of slotStations) {
       expect(isStationUnlockedForStage(s, 1)).toBe(false);
-      expect(isStationUnlockedForStage(s, 2)).toBe(true);
-      expect(isTierUnlockedForStage(s, s.tiers[0], 1)).toBe(false);
-      expect(isTierUnlockedForStage(s, s.tiers[0], 2)).toBe(true);
+      expect(isStationUnlockedForStage(s, 2)).toBe(false);
+      expect(isStationUnlockedForStage(s, 3)).toBe(true);
+      expect(isTierUnlockedForStage(s, s.tiers[0], 2)).toBe(false);
+      expect(isTierUnlockedForStage(s, s.tiers[0], 3)).toBe(true);
     }
   });
 

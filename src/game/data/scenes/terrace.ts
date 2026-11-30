@@ -10,8 +10,8 @@ import type {
 } from './types.ts';
 import { SCENE_PROPS, TERRACE_STAGE_BACKDROPS, type TerraceStage } from '../media.ts';
 
-/** Left parapet & slot-1 → stairwell door, tallest shelter roof → foreground box zone */
-export const TERRACE_SAFE_AREA = { xMin: 0.1, xMax: 0.94, yMin: 0.3, yMax: 0.98 } as const;
+/** Left parapet → stairwell rainwater barrel corner, tallest shelter roof → foreground box zone */
+export const TERRACE_SAFE_AREA = { xMin: 0.1, xMax: 0.972, yMin: 0.3, yMax: 0.98 } as const;
 
 const DEPTH_SCALE_MIN = 0.76;
 const DEPTH_SCALE_MAX = 1.1;
@@ -245,7 +245,7 @@ export const TERRACE_WEED_SOCKETS: readonly TerracePoint[] = [
   { x: 0.409, y: 0.624 },
   { x: 0.673, y: 0.556 },
   { x: 0.759, y: 0.579 },
-  { x: 0.31, y: 0.712 },
+  { x: 0.345, y: 0.72 },
   { x: 0.372, y: 0.69 },
   { x: 0.645, y: 0.834 },
   { x: 0.74, y: 0.793 },
@@ -281,7 +281,7 @@ export const DEFAULT_TERRACE_SPAWNS: TerraceSpawns = {
   'weeds-2': { ...TERRACE_WEED_SOCKETS[3], variant: 'weeds-2', scale: 0.98, flipX: true },
   'weeds-3': { ...TERRACE_WEED_SOCKETS[5], variant: 'weeds-3', scale: 0.96, flipX: false },
   'weeds-4': { ...TERRACE_WEED_SOCKETS[7], variant: 'weeds-1', scale: 0.98, flipX: true },
-  'weeds-5': { ...TERRACE_WEED_SOCKETS[9], variant: 'weeds-2', scale: 1, flipX: false },
+  'weeds-5': { ...TERRACE_WEED_SOCKETS[10], variant: 'weeds-2', scale: 1, flipX: false },
   'weeds-6': { ...TERRACE_WEED_SOCKETS[11], variant: 'weeds-3', scale: 1.02, flipX: true },
 };
 
@@ -342,6 +342,8 @@ export function withTerraceSpawns(base: ShelterSceneConfig, spawns: TerraceSpawn
  */
 const FIREPIT_POS = { x: 0.497, y: 0.765 };
 const FIREPIT_STAND = { dx: -0.056, dy: 0.014 };
+const BARREL_POS = { x: 0.942, y: 0.818 };
+const BARREL_STAND = { dx: -0.056, dy: 0.014 };
 /** Curated natural corners / walls where the player can place or move the Shelter */
 export type ShelterSlotId = 'shelter-back-left' | 'shelter-back-center' | 'shelter-front-left';
 
@@ -352,7 +354,7 @@ export interface ShelterSpotConfig {
   standOffset: { dx: number; dy: number };
   restOffset: { dx: number; dy: number };
   defaultFlipX: boolean;
-  /** Earliest terrace restoration stage where this spot is offered (Stage 1 uses primary front-left only) */
+  /** Earliest terrace restoration stage where this spot is offered (Stage 1 & Stage 2 keep primary front-left fixed) */
   minStage?: TerraceStage;
 }
 
@@ -364,7 +366,7 @@ export const TERRACE_SHELTER_SPOTS: readonly ShelterSpotConfig[] = [
     standOffset: { dx: 0.08, dy: 0.03 },
     restOffset: { dx: 0.088, dy: 0.036 },
     defaultFlipX: false,
-    minStage: 2,
+    minStage: 3,
   },
   {
     id: 'shelter-back-center',
@@ -373,7 +375,7 @@ export const TERRACE_SHELTER_SPOTS: readonly ShelterSpotConfig[] = [
     standOffset: { dx: 0.015, dy: 0.048 },
     restOffset: { dx: 0.09, dy: 0.038 },
     defaultFlipX: false,
-    minStage: 2,
+    minStage: 3,
   },
   {
     id: 'shelter-front-left',
@@ -525,13 +527,28 @@ export const TERRACE_STATIONS: StationConfig[] = [
       { tier: 1, name: 'Twig Fire Pit', sprite: SCENE_PROPS.firepitT1, propScale: 0.05, cost: {}, collider: { rx: 0.036, ry: 0.022 }, standOffset: FIREPIT_STAND, effect: 'logs', minStage: 1 },
       { tier: 2, name: 'Stacked Logs', sprite: SCENE_PROPS.firepitT2, propScale: 0.075, cost: { timber: 2 }, collider: { rx: 0.038, ry: 0.024 }, standOffset: FIREPIT_STAND, effect: 'logs', minStage: 1 },
       { tier: 3, name: 'Stone-Ring Hearth', sprite: SCENE_PROPS.firepit, propScale: 0.072, cost: { timber: 2, scrap: 1, stone: 2 }, collider: { rx: 0.038, ry: 0.024 }, standOffset: FIREPIT_STAND, effect: 'stones', minStage: 2 },
+      { tier: 4, name: 'Sheltered Hearth', sprite: SCENE_PROPS.firepit, propScale: 0.076, cost: { timber: 3, scrap: 2, stone: 3 }, collider: { rx: 0.04, ry: 0.025 }, standOffset: FIREPIT_STAND, effect: 'stones', minStage: 2 },
     ],
   },
-  /* Slot-placed stations: built into whichever free build slot the player picks (unlocked from Stage 2+) */
+  /* Stage 2 stairwell corner rainwater barrel (T1 + 1 upgrade in Stage 2; T3 guttered rig at Stage 3+) */
+  {
+    id: 'barrel',
+    hotspotId: 'rain-barrel',
+    minStage: 2,
+    icon: '💧',
+    baseTier: 0,
+    buildStandOffset: BARREL_STAND,
+    tiers: [
+      { tier: 1, name: 'Bucket Catch', sprite: SCENE_PROPS.barrelT1, propScale: 0.095, cost: { timber: 1, cloth: 1 }, collider: { rx: 0.022, ry: 0.015 }, standOffset: BARREL_STAND, effect: 'water', minStage: 2 },
+      { tier: 2, name: 'Covered Barrel', sprite: SCENE_PROPS.rainBarrel, propScale: 0.115, cost: { timber: 2, scrap: 2 }, collider: { rx: 0.024, ry: 0.016 }, standOffset: BARREL_STAND, effect: 'water', minStage: 2 },
+      { tier: 3, name: 'Guttered Rain Rig', sprite: SCENE_PROPS.barrelT3, propScale: 0.14, cost: { timber: 3, scrap: 2, stone: 2 }, collider: { rx: 0.032, ry: 0.02 }, standOffset: BARREL_STAND, effect: 'water', minStage: 3 },
+    ],
+  },
+  /* Later-stage slot stations (unlocked from Stage 3+) */
   {
     id: 'planter',
     assignableId: 'planter',
-    minStage: 2,
+    minStage: 3,
     icon: '🌱',
     baseTier: 0,
     tiers: [
@@ -541,21 +558,9 @@ export const TERRACE_STATIONS: StationConfig[] = [
     ],
   },
   {
-    id: 'barrel',
-    assignableId: 'rain-barrel',
-    minStage: 2,
-    icon: '💧',
-    baseTier: 0,
-    tiers: [
-      { tier: 1, name: 'Bucket Barrel', sprite: SCENE_PROPS.barrelT1, propScale: 0.11, cost: { timber: 1, cloth: 1 }, collider: { rx: 0.022, ry: 0.015 }, effect: 'water' },
-      { tier: 2, name: 'Rain Barrel', sprite: SCENE_PROPS.rainBarrel, propScale: 0.13, cost: { timber: 2, scrap: 2 }, collider: { rx: 0.024, ry: 0.016 }, effect: 'water' },
-      { tier: 3, name: 'Guttered Rain Rig', sprite: SCENE_PROPS.barrelT3, propScale: 0.16, cost: { timber: 3, scrap: 2, stone: 2 }, collider: { rx: 0.036, ry: 0.022 }, effect: 'water' },
-    ],
-  },
-  {
     id: 'grill',
     assignableId: 'grill',
-    minStage: 2,
+    minStage: 3,
     icon: '🍳',
     baseTier: 0,
     tiers: [
@@ -568,7 +573,7 @@ export const TERRACE_STATIONS: StationConfig[] = [
   {
     id: 'sewing',
     assignableId: 'sewing',
-    minStage: 2,
+    minStage: 3,
     icon: '🧵',
     baseTier: 0,
     tiers: [
@@ -618,6 +623,15 @@ export const terraceScene: ShelterSceneConfig = {
       label: 'Rest & read',
       standOffset: { dx: 0.082, dy: 0.008 },
       restOffset: { dx: 0.088, dy: 0.014 },
+    },
+    {
+      id: 'rain-barrel',
+      type: 'barrel',
+      station: 'barrel',
+      position: BARREL_POS,
+      propSprite: '',
+      label: 'Build Bucket Catch',
+      standOffset: BARREL_STAND,
     },
     /* ── 3 curated Shelter placement corners (shown while unbuilt or moving the shelter) ── */
     ...TERRACE_SHELTER_SPOTS.map(
@@ -693,4 +707,27 @@ export const TERRACE_SPAWN_RULES = {
   ] as SpawnCircle[],
   /** Breathing room between neighbouring props (stage-height units) */
   gap: 0.015,
+} as const;
+
+/** Stage 2+ open-courtyard spawn bounds & keep-clear zones (excludes Shelter, Fire Pit, Water Barrel, Stairwell) */
+export const TERRACE_STAGE2_SPAWN_RULES = {
+  aspect: 1376 / 768,
+  bounds: { xMin: 0.17, xMax: 0.89, yMin: 0.535, yMax: 0.875 },
+  noSpawn: [
+    { xMin: 0, xMax: 0.28, yMin: 0.83, yMax: 1 },
+    { xMin: 0.79, xMax: 1, yMin: 0.3, yMax: 0.7 },
+  ],
+  keepClear: [
+    { x: FIREPIT_POS.x, y: FIREPIT_POS.y, r: 0.076 },
+    standSpot(FIREPIT_POS, FIREPIT_STAND, 0.036),
+    { x: SHED_POS.x, y: SHED_POS.y - 0.01, r: 0.09 },
+    standSpot(SHED_POS, { dx: 0.09, dy: 0.026 }, 0.038),
+    { x: BARREL_POS.x, y: BARREL_POS.y, r: 0.072 },
+    standSpot(BARREL_POS, BARREL_STAND, 0.036),
+    { x: 0.84, y: 0.69, r: 0.066 },
+    { x: 0.78, y: 0.7, r: 0.05 },
+    { x: 0.585, y: 0.745, r: 0.052 },
+  ] as SpawnCircle[],
+  /** Anti-clumping minimum center separation in stage-height units across open Stage 2 courtyard */
+  minDist: 0.095,
 } as const;

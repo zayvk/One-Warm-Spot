@@ -19,6 +19,7 @@ import {
   TERRACE_CARDBOARD_IDS,
   TERRACE_CRATE_IDS,
   TERRACE_SPAWN_RULES,
+  TERRACE_STAGE2_SPAWN_RULES,
   TERRACE_STATIONS,
   TERRACE_WEED_IDS,
   TERRACE_WEED_SOCKETS,
@@ -322,6 +323,73 @@ describe('regrowTerraceSpawns', () => {
       for (const id of [...TERRACE_CRATE_IDS, ...TERRACE_WEED_IDS]) expect(state.spawns![id]).toBeDefined();
       expect(state.searchedBoxes).toEqual([...TERRACE_CRATE_IDS]);
       expect(findSpawnProblems(state.spawns!), `day ${day}`).toEqual([]);
+    }
+  });
+});
+
+describe('Stage 2 open-courtyard spawns', () => {
+  const aspectDist = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.hypot((a.x - b.x) * TERRACE_STAGE2_SPAWN_RULES.aspect, a.y - b.y);
+
+  it('scatters crates, cartons, and weeds freely across open Stage 2 courtyard without crowding stations', () => {
+    let offSocketCount = 0;
+    for (const seed of SEEDS.slice(0, 80)) {
+      const spawns = generateTerraceSpawns(seed, 2);
+      expect(findSpawnProblems(spawns, 2), `seed ${seed}`).toEqual([]);
+
+      const entries = Object.entries(spawns);
+      for (const [id, spawn] of entries) {
+        const { bounds, noSpawn, keepClear } = TERRACE_STAGE2_SPAWN_RULES;
+        expect(spawn.x, `seed ${seed} ${id}`).toBeGreaterThanOrEqual(bounds.xMin);
+        expect(spawn.x).toBeLessThanOrEqual(bounds.xMax);
+        expect(spawn.y).toBeGreaterThanOrEqual(bounds.yMin);
+        expect(spawn.y).toBeLessThanOrEqual(bounds.yMax);
+        for (const n of noSpawn) {
+          expect(
+            spawn.x >= n.xMin && spawn.x <= n.xMax && spawn.y >= n.yMin && spawn.y <= n.yMax,
+            `seed ${seed} ${id} inside noSpawn`,
+          ).toBe(false);
+        }
+        for (const c of keepClear) {
+          expect(aspectDist(spawn, c), `seed ${seed} ${id} inside keepClear`).toBeGreaterThanOrEqual(c.r);
+        }
+        if (id.startsWith('weeds-') && weedSocketIndex(spawn) === -1) offSocketCount++;
+      }
+
+      /* Anti-clumping separation across open Stage 2 props */
+      const vals = entries.map(([, s]) => s);
+      for (let i = 0; i < vals.length; i++) {
+        for (let j = i + 1; j < vals.length; j++) {
+          expect(aspectDist(vals[i], vals[j]), `seed ${seed} ${i}-${j}`).toBeGreaterThanOrEqual(
+            TERRACE_STAGE2_SPAWN_RULES.minDist - 1e-6,
+          );
+        }
+      }
+    }
+    expect(offSocketCount).toBeGreaterThan(200);
+  });
+
+  it('repairs and regrows Stage 2 weeds and cartons cleanly across weather without clumping', () => {
+    const spawns = generateTerraceSpawns(24, 2);
+    const crowded = { ...spawns, 'weeds-1': { ...spawns['weeds-2'] } };
+    const repaired = repairTerraceSpawns(crowded, seededRng(9), 2);
+    expect(findSpawnProblems(repaired, 2)).toEqual([]);
+
+    for (const weather of ['rain', 'wind', 'clear'] as const) {
+      const before = {
+        spawns: (() => {
+          const s = generateTerraceSpawns(31, 2);
+          delete s['cardboard-1'];
+          delete s['cardboard-2'];
+          return s;
+        })(),
+        clearedWeeds: ['weeds-1', 'weeds-3', 'weeds-5'],
+        searchedBoxes: ['crate-1'],
+        fireLit: true,
+        terraceStage: 2 as const,
+      };
+      const out = regrowTerraceSpawns(before, weather, seededRng(77));
+      expect(findSpawnProblems(out.state.spawns!, 2), weather).toEqual([]);
     }
   });
 });

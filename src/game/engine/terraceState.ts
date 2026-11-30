@@ -334,8 +334,8 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
       state.spawns = parseSpawns(migrated.raw);
     }
     if (!state.spawns && strict) return null;
-    /* Layouts saved before the stations were recomposed: nudge only the props that now overlap */
-    if (state.spawns) state.spawns = repairTerraceSpawns(state.spawns);
+    /* Stage-appropriate validation & repair (Stage 1 sockets/zones vs Stage 2+ open courtyard scatter) */
+    if (state.spawns) state.spawns = repairTerraceSpawns(state.spawns, Math.random, state.terraceStage);
   }
   if (!state.spawns) idMap = LEGACY_DEFAULT_BOX_IDS;
 
@@ -524,6 +524,11 @@ export function resetFloorSpotsForNewDay(repairedSpots: readonly string[], weath
   });
 }
 
+/** Only T1–T3 open-air fire pits extinguish in Rain or Wind; T4 Sheltered Hearth stays lit */
+export function isOpenAirFirepit(firepitTier: number): boolean {
+  return firepitTier < 4;
+}
+
 /** Calm notice explaining why shifting or overnight weather put out an open-air fire */
 export function weatherFireExtinguishNotice(weather: Weather): string | null {
   if (weather === 'rain') return 'The rain doused your open fire pit.';
@@ -531,12 +536,12 @@ export function weatherFireExtinguishNotice(weather: Weather): string | null {
   return null;
 }
 
-/** Open-air fire pits cannot stay burning through Rain or Strong Wind */
+/** Open-air fire pits (T1–T3) cannot stay burning through Rain or Strong Wind; T4 Sheltered Hearth survives */
 export function extinguishOpenFireInWeather(
   state: TerraceState,
   weather: Weather,
 ): { state: TerraceState; extinguished: boolean } {
-  if (!state.fireLit || (weather !== 'rain' && weather !== 'wind')) {
+  if (!state.fireLit || !isOpenAirFirepit(state.firepitTier) || (weather !== 'rain' && weather !== 'wind')) {
     return { state, extinguished: false };
   }
   return { state: { ...state, fireLit: false }, extinguished: true };

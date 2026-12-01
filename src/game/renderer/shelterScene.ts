@@ -57,9 +57,11 @@ import {
   type TerraceState,
 } from '../engine/terraceState.ts';
 import {
+  AXE_CRAFT_COST,
   barrelCollect,
   countRemainingCardboard,
   countRemainingWeeds,
+  CRATE_BREAKDOWN_REWARD,
   nextStationTier,
   nextTerraceStageCost,
   nextUnlockedStationTier,
@@ -99,6 +101,7 @@ import {
   playBuild,
   playClaim,
   playClothRustle,
+  playAxeChop,
   playCook,
   playHarvest,
   playLogStack,
@@ -170,6 +173,8 @@ export interface SceneStationState {
   remainingWeeds: number;
   /** Remaining rooftop cardboard boxes (unsearched or searched awaiting Clean) */
   remainingCardboard: number;
+  /** Whether the one-time Axe has been crafted at the Stage 4 Workbench */
+  hasAxe: boolean;
 }
 export type StationStateCallback = (state: SceneStationState) => void;
 
@@ -177,7 +182,7 @@ export interface ContainerMenuRequest {
   hotspotId: string;
   title: string;
   icon: string;
-  action: 'search' | 'clean';
+  action: 'search' | 'clean' | 'chop';
   actionLabel: string;
   anchor: StagePoint;
 }
@@ -209,7 +214,7 @@ export type HoverLabelCallback = (label: SceneHoverLabel | null) => void;
 /** The fitted stage rect changed (screen px) — HUD framing and menu anchors follow it */
 export type StageCallback = (stage: StageRect) => void;
 
-export type StationMenuAction = 'primary' | 'sit' | 'extinguish' | 'upgrade' | 'flip' | 'move';
+export type StationMenuAction = 'primary' | 'sit' | 'extinguish' | 'upgrade' | 'flip' | 'move' | 'craft-axe';
 
 export type StationActionResult = { ok: true } | { ok: false; message: string };
 
@@ -1232,6 +1237,9 @@ export class ShelterScene {
   performStationAction(stationId: string, action: StationMenuAction): boolean {
     if (this.disposed) return false;
     if (action === 'upgrade') return this.requestBuild(stationId);
+    if (action === 'craft-axe' && stationId === 'workbench') {
+      return this.requestCraftAxe();
+    }
     if (action === 'flip' && stationId === 'shelter') {
       return this.flipShelter();
     }
@@ -1354,7 +1362,7 @@ export class ShelterScene {
   /** Relocate the built Shelter (or pre-build corner) to another curated spot */
   private moveShelterToSpot(slotId: ShelterSlotId): boolean {
     if (this.disposed || this.state.siteId !== 'terrace') return false;
-    const spot = shelterSpotConfig(slotId);
+    const spot = shelterSpotConfig(slotId, this.stageForBackdrop());
     const shelter = this.sceneConfig?.stations?.find((s) => s.id === 'shelter');
     const hs = shelter && this.stationHotspot(shelter);
     if (!shelter || !hs) return false;
@@ -1371,13 +1379,54 @@ export class ShelterScene {
     return true;
   }
 
-  /** Walk to a rooftop cardboard box / wooden crate and run Search or Clean */
-  performContainerAction(hotspotId: string, action: 'search' | 'clean'): boolean {
+  /** Walk to the built Crafting Workbench and craft the one-time Axe */
+  private requestCraftAxe(): boolean {
+    if (this.disposed || this.state.siteId !== 'terrace') return false;
+    if (this.tierOf('workbench') < 1 || this.terrace.hasAxe) return false;
+    const workbench = this.sceneConfig?.stations?.find((s) => s.id === 'workbench');
+    const hs = workbench && this.stationHotspot(workbench);
+    if (!workbench || !hs) return false;
+
+    const gate = this.canProceedOrQueue(() => {
+      void this.requestCraftAxe();
+    });
+    if (gate === 'blocked') return false;
+    if (gate === 'queued') return true;
+
+    this.walkToHotspotAndRun(hs, false, () => {
+      this.actionPlaying = true;
+      this.setPose('search');
+      playBuild();
+      this.after(850, () => {
+        if (!this.terrace.hasAxe && (this.onSpend?.(AXE_CRAFT_COST) ?? false)) {
+          this.terrace.hasAxe = true;
+          saveTerraceState(this.terrace);
+          playClaim();
+          playAxeChop();
+          const lift = this.stationTop(hs, 0.72);
+          this.spawnSparkles(lift, [0xffd89a, 0xfff1c8, 0xc98a52]);
+          this.showFloatingText(lift, '🪓 Crafted Axe!');
+          this.refreshSearchedCratesForAxe();
+          this.refreshStationLabels();
+        } else {
+          this.showFloatingText(this.stationTop(hs, 0.6), 'Need more materials');
+        }
+        this.setPose('idle');
+        this.unlockInteraction();
+        this.emitStationState();
+      });
+    });
+    return true;
+  }
+
+  /** Walk to a rooftop cardboard box / wooden crate and run Search, Clean, or Break Down */
+  performContainerAction(hotspotId: string, action: 'search' | 'clean' | 'chop'): boolean {
     if (this.disposed) return false;
     const hs = this.hotspots.find((h) => h.config.id === hotspotId);
     if (!hs || hs.config.type !== 'searchable') return false;
     if (action === 'search' && hs.interacted) return false;
     if (action === 'clean' && (!hs.interacted || !hs.config.cleanableWhenSearched)) return false;
+    if (action === 'chop' && (!this.isEmptiedCrate(hs) || !this.terrace.hasAxe)) return false;
 
     const gate = this.canProceedOrQueue(() => {
       void this.performContainerAction(hotspotId, action);
@@ -1387,6 +1436,10 @@ export class ShelterScene {
 
     if (action === 'search') {
       this.walkToHotspotAndRun(hs, false, () => this.interactSearch(hs));
+      return true;
+    }
+    if (action === 'chop') {
+      this.walkToHotspotAndRun(hs, false, () => this.interactChopCrate(hs));
       return true;
     }
     this.walkToHotspotAndRun(hs, false, () => this.interactCleanBox(hs));
@@ -1971,6 +2024,8 @@ export class ShelterScene {
         return `Cook at the ${cfg.name}`;
       case 'sewing':
         return `Mend at the ${cfg.name}`;
+      case 'workbench':
+        return this.terrace.hasAxe ? cfg.name : `${cfg.name} · Craft Axe`;
     }
   }
 
@@ -2016,7 +2071,7 @@ export class ShelterScene {
 
   private isHotspotInteractive(node: HotspotNode): boolean {
     const t = node.config.type;
-    if (t === 'searchable' && node.interacted && node.config.cleanableWhenSearched) return true;
+    if (t === 'searchable' && node.interacted && (node.config.cleanableWhenSearched || this.terrace.hasAxe)) return true;
     return !node.interacted || !!node.config.station || t === 'slot' || t === 'shelter-spot' || t === 'sleep' || t === 'firepit' || t === 'door';
   }
 
@@ -2037,8 +2092,8 @@ export class ShelterScene {
   }
 
   private onHotspotHover(node: HotspotNode, enter: boolean): void {
-    /* Opened crates are informational: their label, no warm tint or lift */
-    if (this.isEmptiedCrate(node)) {
+    /* Opened crates without an Axe are informational only: show label, no warm tint or lift */
+    if (this.isEmptiedCrate(node) && !this.terrace.hasAxe) {
       node.hovered = enter;
       this.emitHoverLabel();
       return;
@@ -2162,16 +2217,23 @@ export class ShelterScene {
     this.onStationMenu?.(stationId, { x: top.x, y: top.y });
   }
 
-  private emitContainerMenu(hs: HotspotNode, action: 'search' | 'clean'): void {
+  private emitContainerMenu(hs: HotspotNode, action: 'search' | 'clean' | 'chop'): void {
     this.onHotspotHover(hs, false);
     const isCardboard = Boolean(hs.config.cleanableWhenSearched);
     const top = this.stationTop(hs, 1);
+    const title = action === 'chop'
+      ? 'Empty Wooden Crate'
+      : isCardboard
+        ? (action === 'clean' ? 'Empty Cardboard Box' : 'Cardboard Box')
+        : 'Broken Wooden Crate';
+    const icon = action === 'chop' ? '🪓' : isCardboard ? '📦' : '🪵';
+    const actionLabel = action === 'chop' ? 'Break Down' : action === 'clean' ? 'Clean' : 'Search';
     this.onContainerMenu?.({
       hotspotId: hs.config.id,
-      title: isCardboard ? (action === 'clean' ? 'Empty Cardboard Box' : 'Cardboard Box') : 'Broken Wooden Crate',
-      icon: isCardboard ? '📦' : '🪵',
+      title,
+      icon,
       action,
-      actionLabel: action === 'clean' ? 'Clean' : 'Search',
+      actionLabel,
       anchor: { x: top.x, y: top.y },
     });
   }
@@ -2240,8 +2302,12 @@ export class ShelterScene {
       this.wakeUp();
       this.setPose('idle');
     }
-    /* An opened wooden crate reminds the player it needs an Axe (no overlapping dark canvas text under the pill) */
+    /* An opened wooden crate either offers Axe breakdown or reminds the player it needs an Axe */
     if (this.isEmptiedCrate(node)) {
+      if (this.terrace.hasAxe) {
+        this.emitContainerMenu(node, 'chop');
+        return;
+      }
       playLocked();
       this.onNotice?.(EMPTY_CRATE_NOTICE, '🪓');
       return;
@@ -2296,7 +2362,7 @@ export class ShelterScene {
       const hasUpgrade = nextUnlockedStationTier(station, tier, this.stageForBackdrop()) !== null;
       const hasStageLockedUpgrade = nextStationTier(station, tier) !== null && !hasUpgrade;
       const hasMultipleFireActions = station.id === 'firepit' && this.fireLit;
-      const alwaysShowMenu = station.id === 'shelter';
+      const alwaysShowMenu = station.id === 'shelter' || station.id === 'workbench';
       if (alwaysShowMenu || hasUpgrade || hasStageLockedUpgrade || hasMultipleFireActions) {
         this.emitStationMenu(station.id, node);
         return;
@@ -2618,12 +2684,48 @@ export class ShelterScene {
     });
   }
 
+  /** Break down a searched wooden crate using the crafted Axe */
+  private interactChopCrate(node: HotspotNode): void {
+    this.actionPlaying = true;
+    this.setPose('search');
+    playAxeChop();
+
+    this.after(350, () => {
+      this.spawnWoodParticles(node.config.position);
+    });
+
+    this.after(780, () => {
+      const id = node.config.id;
+      this.disableHotspotInteraction(node);
+      this.fadeOutProp(node);
+      const spawns = this.terrace.spawns ?? structuredClone(DEFAULT_TERRACE_SPAWNS);
+      delete spawns[id];
+      this.terrace.spawns = spawns;
+      this.terrace.searchedBoxes = this.terrace.searchedBoxes.filter((b) => b !== id);
+      saveTerraceState(this.terrace);
+      this.onReward?.(CRATE_BREAKDOWN_REWARD, 'searchable');
+      this.showFloatingText(node.config.position, formatMaterials(CRATE_BREAKDOWN_REWARD, '+'));
+      this.emitStationState();
+      this.setPose('idle');
+      this.unlockInteraction();
+    });
+  }
+
+  /** Update searched wooden crate cursors, labels & glow once an Axe is crafted */
+  private refreshSearchedCratesForAxe(): void {
+    for (const hs of this.hotspots) {
+      if (this.isEmptiedCrate(hs)) this.markCrateEmptied(hs);
+    }
+  }
+
   /** An opened wooden crate or searched cardboard box: stays visible on the floor */
   private markCrateEmptied(node: HotspotNode): void {
     node.interacted = true;
     node.hovered = false;
-    node.root.cursor = node.config.cleanableWhenSearched ? 'pointer' : 'default';
-    if (node.config.searchedLabel) node.labelText = node.config.searchedLabel;
+    const choppable = !node.config.cleanableWhenSearched && this.terrace.hasAxe;
+    node.root.cursor = node.config.cleanableWhenSearched || choppable ? 'pointer' : 'default';
+    if (choppable) node.labelText = 'Empty Wooden Crate — Break Down';
+    else if (node.config.searchedLabel) node.labelText = node.config.searchedLabel;
     if (!this.isAffordanceActive(node)) this.hideHotspotAffordance(node);
     if (node.propSprite) {
       this.applyHotspotSpriteScale(node);
@@ -2867,6 +2969,7 @@ export class ShelterScene {
       terraceStage: this.terrace.terraceStage,
       remainingWeeds: countRemainingWeeds(this.terrace.spawns, this.terrace.clearedWeeds),
       remainingCardboard: countRemainingCardboard(this.terrace.spawns),
+      hasAxe: this.terrace.hasAxe,
     });
   }
 
@@ -2885,12 +2988,19 @@ export class ShelterScene {
     for (const spot of TERRACE_SHELTER_SPOTS) {
       const node = this.hotspots.find((h) => h.config.id === spot.id);
       if (!node) continue;
-      const unlocked = (spot.minStage ?? 1) <= stage;
-      const visible = unlocked && (showAllUnbuilt || (showRelocate && spot.id !== this.terrace.shelterSlotId));
+      const spotCfg = shelterSpotConfig(spot.id, stage);
+      node.config = {
+        ...node.config,
+        position: spotCfg.position,
+        standOffset: spotCfg.standOffset,
+        restOffset: spotCfg.restOffset,
+      };
+      const unlocked = (spotCfg.minStage ?? 1) <= stage;
+      const visible = unlocked && (showAllUnbuilt || (showRelocate && spotCfg.id !== this.terrace.shelterSlotId));
       node.root.visible = visible;
       node.root.eventMode = visible ? 'static' : 'none';
       if (node.blueprint) node.blueprint.visible = visible;
-      node.labelText = showRelocate ? `Move shelter here — ${spot.label}` : `Build Ground Tarp — ${spot.label}`;
+      node.labelText = showRelocate ? `Move shelter here — ${spotCfg.label}` : `Build Ground Tarp — ${spotCfg.label}`;
     }
 
     const shelterHs = this.hotspots.find((h) => h.config.station === 'shelter');
@@ -2911,7 +3021,9 @@ export class ShelterScene {
     for (const g of hs.glows) g.sprite.destroy();
     hs.glows = [];
 
-    const shelterSpot = station.id === 'shelter' ? shelterSpotConfig(this.terrace.shelterSlotId) : null;
+    const shelterSpot = station.id === 'shelter'
+      ? shelterSpotConfig(this.terrace.shelterSlotId, this.stageForBackdrop())
+      : null;
     const position = shelterSpot ? shelterSpot.position : hs.config.position;
     const flipX = station.id === 'shelter' ? this.terrace.shelterFlipX : hs.config.flipX;
 
@@ -3208,6 +3320,31 @@ export class ShelterScene {
   }
 
   /* ── Particles & Floating Reward Text ── */
+
+  private spawnWoodParticles(pos: { x: number; y: number }): void {
+    if (this.state.reduceMotion) return;
+    const base = this.toPx(pos.x, pos.y);
+    const baseX = base.x;
+    const baseY = base.y - 12;
+    const colors = [0x9c7248, 0xb88b5a, 0x735233, 0xcfae82];
+
+    for (let i = 0; i < 11; i++) {
+      const chip = new Graphics();
+      const color = colors[i % colors.length];
+      chip.rect(-3, -1.3, 6, 2.6).fill(color);
+      chip.rotation = Math.random() * Math.PI;
+      chip.position.set(baseX + (Math.random() - 0.5) * 24, baseY + (Math.random() - 0.5) * 14);
+      this.fxLayer.addChild(chip);
+      this.particles.push({
+        sprite: chip,
+        vx: (Math.random() - 0.5) * 1.9,
+        vy: -(1.0 + Math.random() * 1.2),
+        gravity: 0.045,
+        life: 0,
+        maxLife: 560 + Math.random() * 340,
+      });
+    }
+  }
 
   private spawnLeafParticles(pos: { x: number; y: number }): void {
     if (this.state.reduceMotion) return;
@@ -4033,9 +4170,9 @@ export class ShelterScene {
     if (this.state.siteId !== 'terrace') return false;
     if (node.config.type !== 'weeds' && node.config.type !== 'searchable') return false;
     if (!node.propSprite?.visible || node.propSprite.alpha <= 0.04) return false;
-    if (this.isEmptiedCrate(node)) return false;
+    if (this.isEmptiedCrate(node)) return this.terrace.hasAxe;
     if (node.config.type === 'weeds') return !node.interacted;
-    /* Searchable crates/cartons stay illuminated while unsearched or awaiting Clean */
+    /* Searchable crates/cartons stay illuminated while unsearched or awaiting Clean / Axe Breakdown */
     return !node.interacted || (Boolean(node.config.cleanableWhenSearched) && node.root.eventMode === 'static');
   }
 

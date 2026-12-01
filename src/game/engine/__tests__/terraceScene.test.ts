@@ -15,17 +15,22 @@ import {
   applyFloorNightReset,
   extinguishOpenFireInWeather,
   freshTerraceState,
+  isDoorUnboarded,
   isSpotCompletedEver,
   isSpotFailedToday,
   loadTerraceState,
+  markStoredDoorUnboarded,
   parseTerraceState,
   resetFloorSpotsForNewDay,
   saveTerraceState,
   validateTerraceState,
   weatherFireExtinguishNotice,
+  withAxeCrafted,
+  withDoorUnboarded,
   withSpotFailedToday,
   withSpotRepaired,
 } from '../terraceState.ts';
+import { AXE_CRAFT_COST } from '../stations.ts';
 import { spendResources } from '../progression.ts';
 import { findSpawnProblems, generateTerraceSpawns, regrowTerraceSpawns, seededRng } from '../terraceSpawns.ts';
 import { buildBackup, parseBackupText } from '../backup.ts';
@@ -75,12 +80,15 @@ describe('parseTerraceState', () => {
       barrelTier: 0,
       grillTier: 0,
       sewingTier: 0,
+      workbenchTier: 0,
+      hasAxe: false,
       planterReady: false,
       barrelReady: false,
       craftedPerks: [],
       slotAssignments: { 'slot-1': null, 'slot-2': null, 'slot-3': null, 'slot-4': null },
       spawns: null,
       repairedSpots: [],
+      unboardedDoors: [],
       completedEverSpots: [],
       failedTodaySpots: [],
       searchedRoomProps: [],
@@ -361,9 +369,10 @@ describe('Terrace balance', () => {
     }
   });
 
-  it('the test-mode pool plus the rooftop covers every station tier, every perk, a few fires and each recipe once', () => {
+  it('the test-mode pool plus the rooftop covers every station tier, Axe crafting, every perk, a few fires and each recipe once', () => {
     const needed: Partial<Record<string, number>> = { timber: 3 };
     for (const station of TERRACE_STATIONS) for (const t of station.tiers) addCost(needed, t.cost);
+    addCost(needed, AXE_CRAFT_COST);
     for (const perk of MENDING_PERKS) addCost(needed, perk.cost);
     for (const recipe of RECIPES) addCost(needed, recipe.ingredients);
     for (const [id, n] of Object.entries(needed)) {
@@ -577,6 +586,64 @@ describe('downstairs floor spot resets & failedTodaySpots', () => {
       const roundTrip = parseBackupText(JSON.stringify(buildBackup(save, afterWind)));
       expect(roundTrip.ok && roundTrip.terrace?.completedEverSpots).toEqual(['f1-apt-1a', 'f2-cupboard', 'f3-fusebox']);
       expect(validateTerraceState({ ...afterWind, completedEverSpots: ['f1-apt-1a', 99] })).toBeNull();
+    });
+
+    it('persists Workbench tiers, crafted Axe, unboarded doors, and chopped-crate spawn removal cleanly', () => {
+      const stage4Base = {
+        ...freshTerraceState(24),
+        terraceStage: 4 as const,
+        shelterTier: 4,
+        firepitTier: 4,
+        barrelTier: 3,
+        planterTier: 3,
+        grillTier: 4,
+        workbenchTier: 3,
+      };
+      let state = withAxeCrafted({
+        ...stage4Base,
+        spawns: generateTerraceSpawns(24, 4, stage4Base),
+      });
+      state = withDoorUnboarded(state, 'f2-boarded');
+      state = withDoorUnboarded(state, 'f4-boarded');
+      state = withDoorUnboarded(state, 'f4-boarded-studio');
+      expect(state.hasAxe).toBe(true);
+      expect(isDoorUnboarded(state, 'f2-boarded')).toBe(true);
+
+      /* Wind overnight resets doors' open status (`repairedSpots`) while keeping doors permanently unboarded */
+      const windState = applyFloorNightReset(
+        { ...state, repairedSpots: ['f2-boarded', 'f4-boarded'] },
+        'wind',
+      ).state;
+      expect(windState.repairedSpots).toEqual([]);
+      expect(windState.unboardedDoors).toEqual(['f2-boarded', 'f4-boarded', 'f4-boarded-studio']);
+
+      /* Stored door helper persists directly into localStorage */
+      saveTerraceState(freshTerraceState(8));
+      expect(markStoredDoorUnboarded('f4-boarded-studio').unboardedDoors).toContain('f4-boarded-studio');
+
+      /* Broken-down wooden crates (`crate-1` deleted when `hasAxe === true`) keep remaining spawns intact */
+      const afterChop = {
+        ...windState,
+        spawns: (() => {
+          const s = { ...windState.spawns! };
+          delete s['crate-1'];
+          return s;
+        })(),
+        searchedBoxes: ['crate-1', 'crate-2'],
+      };
+      const reparsed = parseTerraceState(JSON.stringify(afterChop));
+      expect(reparsed.hasAxe).toBe(true);
+      expect(reparsed.workbenchTier).toBe(3);
+      expect(reparsed.unboardedDoors).toEqual(['f2-boarded', 'f4-boarded', 'f4-boarded-studio']);
+      expect(reparsed.spawns?.['crate-1']).toBeUndefined();
+      expect(reparsed.spawns?.['crate-2']).toEqual(windState.spawns!['crate-2']);
+      expect(reparsed.searchedBoxes).toEqual(['crate-2']);
+      expect(validateTerraceState(afterChop)).toMatchObject({ hasAxe: true, workbenchTier: 3 });
+
+      /* Strict backup validation rejects invalid workbenchTier, hasAxe, or unboardedDoors */
+      expect(validateTerraceState({ ...afterChop, workbenchTier: 5 })).toBeNull();
+      expect(validateTerraceState({ ...afterChop, hasAxe: 'yes' })).toBeNull();
+      expect(validateTerraceState({ ...afterChop, unboardedDoors: [42] })).toBeNull();
     });
   });
 });

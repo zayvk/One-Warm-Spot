@@ -1616,6 +1616,28 @@ export function playClothRustle(): void {
   puff(c, target, t + 0.05, 0.04, 0.15, 420, 1400, 880);
 }
 
+/** Crisp axe bite into weathered planks + dry splinter snap */
+export function playAxeChop(): void {
+  if (muted || !unlocked || sfxVolume <= 0) return;
+  const c = getCtx();
+  const base = now();
+  const target = getSfxTarget();
+
+  [0, 0.24].forEach((off, i) => {
+    const t = base + off;
+    tone(c, target, t, {
+      freq: (i === 0 ? 172 : 148) * pitchVar(),
+      glideTo: 72,
+      glideTime: 0.08,
+      vol: 0.14,
+      decay: 0.11,
+      type: 'triangle',
+      attack: 0.002,
+    });
+    puff(c, target, t + 0.008, 0.08, 0.16, 750, 3200, 1100);
+  });
+}
+
 /** Fabric swish + soft thimble chimes when mending at the sewing kit */
 export function playSew(): void {
   if (muted || !unlocked || sfxVolume <= 0) return;

@@ -7,6 +7,7 @@ import {
   isStationUnlockedForStage,
   isTierUnlockedForStage,
   nextStationTier,
+  nextTerraceStageCost,
   nextUnlockedStationTier,
   perkBlocker,
   phaseStrengthDecay,
@@ -15,12 +16,15 @@ import {
   shelterRestPose,
   sleepComfort,
   STAGE_3_REQUIRED_FLOOR_SPOTS,
+  STAGE_4_REQUIRED_FLOOR_SPOTS,
   stationTierConfig,
   strengthDriftFactor,
   TERRACE_STAGE_2_COST,
   TERRACE_STAGE_3_COST,
+  TERRACE_STAGE_4_COST,
   terraceStage2Checklist,
   terraceStage3Checklist,
+  terraceStage4Checklist,
   terraceStageChecklist,
   type StationTiers,
 } from '../stations.ts';
@@ -48,7 +52,7 @@ const recipe = (id: string) => RECIPES.find((r) => r.id === id)!;
 const perk = (id: string) => MENDING_PERKS.find((p) => p.id === id)!;
 
 describe('station tiers', () => {
-  const expectedMax: StationTiers = { shelter: 4, firepit: 4, planter: 3, barrel: 3, grill: 4, sewing: 5 };
+  const expectedMax: StationTiers = { shelter: 4, firepit: 4, planter: 3, barrel: 3, grill: 4, sewing: 5, workbench: 4 };
 
   it.each(TERRACE_STATIONS.map((s) => [s.id, s] as const))('%s upgrades one tier at a time until maxed', (id, station) => {
     let tier: number = station.baseTier;
@@ -75,6 +79,12 @@ describe('station tiers', () => {
     expect(costs.planter[0]).toEqual({ timber: 1, seeds: 1 });
     expect(costs.grill[3]).toEqual({ timber: 4, scrap: 2, stone: 2 });
     expect(costs.sewing[4]).toEqual({ timber: 4, cloth: 3, scrap: 2 });
+    expect(costs.workbench).toEqual([
+      { timber: 2, scrap: 1 },
+      { timber: 3, scrap: 1 },
+      { timber: 4, scrap: 2, stone: 1 },
+      { timber: 5, scrap: 3, cloth: 2 },
+    ]);
   });
 });
 
@@ -250,6 +260,9 @@ describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
     expect(grill.assignableId).toBeUndefined();
     expect(isStationUnlockedForStage(grill, 2)).toBe(false);
     expect(isStationUnlockedForStage(grill, 3)).toBe(true);
+    expect(nextUnlockedStationTier(grill, 2, 3)?.name).toBe('Grill Counter');
+    expect(nextUnlockedStationTier(grill, 3, 3)).toBeNull();
+    expect(nextUnlockedStationTier(grill, 3, 4)?.name).toBe('Hearth Kitchen');
     expect(grill.tiers.map((t) => t.propScale)).toEqual([0.088, 0.126, 0.146, 0.172]);
     const grillSpot = terraceScene.hotspots.find((h) => h.id === 'cooking-grill')!;
     expect(grillSpot.position).toEqual({ x: 0.722, y: 0.595 });
@@ -259,6 +272,19 @@ describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
     expect(grillStandX).toBeLessThan(0.79);
     expect(grillStandY).toBeGreaterThanOrEqual(terraceScene.walkableArea.yMin);
     expect(grillStandY).toBeLessThanOrEqual(terraceScene.walkableArea.yMax);
+
+    const workbench = TERRACE_STATIONS.find((s) => s.id === 'workbench')!;
+    expect(workbench.hotspotId).toBe('workbench');
+    expect(isStationUnlockedForStage(workbench, 3)).toBe(false);
+    expect(isStationUnlockedForStage(workbench, 4)).toBe(true);
+    expect(nextUnlockedStationTier(workbench, 0, 3)).toBeNull();
+    expect(nextUnlockedStationTier(workbench, 0, 4)?.name).toBe('Single-Crate Scrap Spot');
+    expect(workbench.tiers.map((t) => t.name)).toEqual([
+      'Single-Crate Scrap Spot',
+      'Two-Crate Plank Bench',
+      'Salvaged Tool Table',
+      "Tinker's Workbench",
+    ]);
 
     expect(slotStations.map((s) => s.id)).toEqual(['sewing']);
     for (const s of slotStations) {
@@ -385,6 +411,66 @@ describe('Stage 1 progression, lean-to sleep swap & Stage 2 readiness', () => {
     const matItem = terraceStage3Checklist(readyStage2, empty).find((i) => i.id === 'materials');
     expect(matItem?.label).toContain('🧵');
     expect(matItem?.detail).toContain('🧵');
+  });
+
+  it('requires Stage 3 station caps, Floor 1–3 non-Axe completion, Day 10+, clean courtyard, and cost for Stage 3 -> Stage 4', () => {
+    expect(STAGE_4_REQUIRED_FLOOR_SPOTS).toEqual([
+      ...STAGE_3_REQUIRED_FLOOR_SPOTS,
+      'f3-broken-door',
+      'f3-room-3a',
+      'f3-room-3b',
+      'f3-fusebox',
+      'f3-door-3c',
+      'f3-locker',
+    ]);
+    expect(nextTerraceStageCost(3)).toEqual(TERRACE_STAGE_4_COST);
+    expect(nextTerraceStageCost(4)).toBeNull();
+
+    const cleanSpawns = {
+      'crate-1': { x: 0.6, y: 0.8, variant: 'woodcrate-1' as const, scale: 1, flipX: false },
+      'crate-2': { x: 0.72, y: 0.82, variant: 'woodcrate-2' as const, scale: 1, flipX: false },
+      'weeds-1': { x: 0.35, y: 0.84, variant: 'weeds-1' as const, scale: 1, flipX: false },
+    };
+    const stage4Cost = { ...empty, ...TERRACE_STAGE_4_COST };
+    const readyStage3 = {
+      terraceStage: 3 as const,
+      shelterTier: 4,
+      firepitTier: 4,
+      barrelTier: 3,
+      planterTier: 3,
+      grillTier: 3,
+      day: 10,
+      completedEverSpots: [...STAGE_4_REQUIRED_FLOOR_SPOTS],
+      spawns: cleanSpawns,
+      clearedWeeds: ['weeds-1'],
+      searchedBoxes: [],
+    };
+
+    expect(canUpgradeTerraceStage(readyStage3, stage4Cost)).toBe(true);
+    expect(terraceStageChecklist(readyStage3, stage4Cost).every((i) => i.done)).toBe(true);
+
+    /* Each condition independently blocks Stage 4 */
+    expect(canUpgradeTerraceStage({ ...readyStage3, shelterTier: 3 }, stage4Cost)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage3, firepitTier: 3 }, stage4Cost)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage3, barrelTier: 2 }, stage4Cost)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage3, planterTier: 2 }, stage4Cost)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage3, grillTier: 2 }, stage4Cost)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage3, day: 9 }, stage4Cost)).toBe(false);
+    expect(
+      canUpgradeTerraceStage(
+        { ...readyStage3, completedEverSpots: STAGE_4_REQUIRED_FLOOR_SPOTS.slice(0, -1) },
+        stage4Cost,
+      ),
+    ).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage3, clearedWeeds: [] }, stage4Cost)).toBe(false);
+    expect(canUpgradeTerraceStage(readyStage3, empty)).toBe(false);
+    expect(canUpgradeTerraceStage({ ...readyStage3, terraceStage: 4 }, stage4Cost)).toBe(false);
+
+    const matItem = terraceStage4Checklist(readyStage3, empty).find((i) => i.id === 'materials');
+    expect(matItem?.label).toContain('🪵');
+    expect(matItem?.label).toContain('🪨');
+    expect(matItem?.label).toContain('🔩');
+    expect(matItem?.label).toContain('🧵');
   });
 
   it('separates daytime reading rest (`read`) from night sleep (`sleep`) and registers reading sprites', () => {

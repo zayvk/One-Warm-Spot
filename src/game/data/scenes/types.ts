@@ -16,6 +16,7 @@ export interface HotspotConfig {
     | 'barrel'
     | 'grill'
     | 'sewing'
+    | 'workbench'
     | 'slot'
     | 'shelter-spot';
   /** The upgradeable station living on this hotspot (its tier drives the sprite & collider) */
@@ -57,9 +58,9 @@ export type SceneObstacle =
   | { shape: 'ellipse'; x: number; y: number; rx: number; ry: number }
   | { shape: 'rect'; xMin: number; xMax: number; yMin: number; yMax: number };
 
-/* ───── Multi-tier stations (Shelter, Fire Pit, Farm, Rainwater, Grill, Sewing) ───── */
+/* ───── Multi-tier stations (Shelter, Fire Pit, Farm, Rainwater, Grill, Sewing, Workbench) ───── */
 
-export type StationId = 'shelter' | 'firepit' | 'planter' | 'barrel' | 'grill' | 'sewing';
+export type StationId = 'shelter' | 'firepit' | 'planter' | 'barrel' | 'grill' | 'sewing' | 'workbench';
 
 /** Stations the player places in any free build slot (saved in `slotAssignments`) */
 export type AssignableStationId = 'planter' | 'rain-barrel' | 'grill' | 'sewing';

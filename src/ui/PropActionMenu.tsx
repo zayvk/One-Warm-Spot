@@ -5,6 +5,7 @@ import type { DayPhase, Weather } from '../game/types/game.ts';
 import { RESOURCE_MAP } from '../game/data/resources.ts';
 import { canAfford } from '../game/engine/progression.ts';
 import {
+  AXE_CRAFT_COST,
   nextStationTier,
   nextUnlockedStationTier,
   stationTierConfig,
@@ -187,6 +188,37 @@ export default function PropActionMenu({
             <span>🧵 Mend</span>
           </button>
         );
+      case 'workbench': {
+        if (stationState.hasAxe) {
+          return (
+            <button
+              type="button"
+              className="ows-prop-menu__btn"
+              disabled
+              title="Axe crafted — break down wooden crates and clear boarded doors"
+            >
+              <span>🪓 Axe crafted ✓</span>
+            </button>
+          );
+        }
+        const axeAffordable = canAfford(AXE_CRAFT_COST, resources);
+        const axeHint = axeAffordable
+          ? 'Craft Axe to chop wooden crates & unboard doors'
+          : missingHint(AXE_CRAFT_COST, resources);
+        return (
+          <button
+            type="button"
+            className="ows-prop-menu__btn ows-prop-menu__btn--primary"
+            disabled={!axeAffordable || busy}
+            title={axeHint}
+            onMouseEnter={axeAffordable && !busy ? playHover : undefined}
+            onClick={() => trigger('craft-axe')}
+          >
+            <span>🔨 Craft Axe</span>
+            <CostInline cost={AXE_CRAFT_COST} resources={resources} />
+          </button>
+        );
+      }
       case 'grill':
         return (
           <button
@@ -375,6 +407,9 @@ export default function PropActionMenu({
       {station.id === 'firepit' && tier >= 4 && (
         <p className="ows-prop-menu__hint">Sheltered stone hood keeps the flame lit in rain & wind.</p>
       )}
+      {station.id === 'workbench' && !stationState.hasAxe && !canAfford(AXE_CRAFT_COST, resources) && (
+        <p className="ows-prop-menu__hint">Craft Axe — {missingHint(AXE_CRAFT_COST, resources)}</p>
+      )}
       {nextCfg && !nextAffordable && (
         <p className="ows-prop-menu__hint">{upgradeHint}</p>
       )}
@@ -458,15 +493,17 @@ export interface ContainerActionMenuProps {
   menu: ContainerMenuRequest;
   anchor: { x: number; y: number };
   busy: boolean;
-  onConfirm: (hotspotId: string, action: 'search' | 'clean') => boolean;
+  onConfirm: (hotspotId: string, action: 'search' | 'clean' | 'chop') => boolean;
   onClose: () => void;
 }
 
-/** Floating Search / Clean card anchored above a rooftop cardboard box or wooden crate */
+/** Floating Search / Clean / Break Down card anchored above a rooftop container */
 export function ContainerActionMenu({ menu, anchor, busy, onConfirm, onClose }: ContainerActionMenuProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   useMenuDismiss(rootRef, onClose);
   useKeepInView(rootRef, anchor.x, anchor.y);
+
+  const actionIcon = menu.action === 'clean' ? '🧹' : menu.action === 'chop' ? '🪓' : '🔍';
 
   return (
     <div
@@ -496,7 +533,7 @@ export function ContainerActionMenu({ menu, anchor, busy, onConfirm, onClose }: 
           }}
         >
           <span>
-            {menu.action === 'clean' ? '🧹' : '🔍'} {menu.actionLabel}
+            {actionIcon} {menu.actionLabel}
           </span>
         </button>
       </div>

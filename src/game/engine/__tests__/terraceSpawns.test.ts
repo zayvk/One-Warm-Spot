@@ -519,4 +519,47 @@ describe('dynamic built-station exclusion & auto-repair', () => {
       expect(findSpawnProblems(out.state.spawns!, 3, stage3Built), weather).toEqual([]);
     }
   });
+
+  it('shifts default left Shelter back/up on Stage 4+, excludes Workbench, and allows Axe-broken crates cleanly', () => {
+    expect(shelterSpotConfig('shelter-front-left', 1).position).toEqual({ x: 0.211, y: 0.764 });
+    expect(shelterSpotConfig('shelter-front-left', 3).position).toEqual({ x: 0.211, y: 0.764 });
+    expect(shelterSpotConfig('shelter-front-left', 4).position).toEqual({ x: 0.195, y: 0.675 });
+
+    const stage4Built = {
+      shelterTier: 4,
+      shelterSlotId: 'shelter-front-left' as const,
+      firepitTier: 4,
+      barrelTier: 3,
+      planterTier: 3,
+      grillTier: 4,
+      workbenchTier: 4,
+      hasAxe: true,
+    };
+
+    const exclusions = builtStationExclusions(stage4Built, 4);
+    const s4Shelter = exclusions.find((e) => e.stationId === 'shelter')!;
+    const workbench = exclusions.find((e) => e.stationId === 'workbench')!;
+    expect(s4Shelter.pos).toEqual({ x: 0.195, y: 0.675 });
+    expect(workbench.pos).toEqual({ x: 0.142, y: 0.788 });
+
+    /* Generating, repairing & regrowing in Stage 4 clears both shifted Shelter and Workbench */
+    for (const seed of SEEDS.slice(0, 60)) {
+      const spawns = generateTerraceSpawns(seed, 4, stage4Built);
+      expect(findSpawnProblems(spawns, 4, stage4Built), `stage 4 seed ${seed}`).toEqual([]);
+    }
+
+    const blocked = {
+      ...generateTerraceSpawns(9, 4, stage4Built),
+      'crate-1': { x: 0.145, y: 0.785, variant: 'woodcrate-1' as const, scale: 1, flipX: false },
+      'weeds-2': { x: 0.195, y: 0.67, variant: 'weeds-2' as const, scale: 1, flipX: false },
+    };
+    const repaired = repairTerraceSpawns(blocked, seededRng(13), 4, stage4Built);
+    expect(findSpawnProblems(repaired, 4, stage4Built)).toEqual([]);
+
+    /* Chopped-down crate (`crate-2` deleted when `hasAxe === true`) passes validation cleanly */
+    const afterAxeChop = { ...repaired };
+    delete afterAxeChop['crate-2'];
+    expect(findSpawnProblems(afterAxeChop, 4, stage4Built)).toEqual([]);
+    expect(findSpawnProblems(afterAxeChop, 4, { ...stage4Built, hasAxe: false })).toContain('crate-2 is missing');
+  });
 });

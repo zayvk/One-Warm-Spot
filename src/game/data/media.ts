@@ -186,6 +186,11 @@ export const SCENE_PROPS = {
   sewT3: assetUrl('/source/props/prop-knit-t1.webp'),
   sewT4: assetUrl('/source/props/prop-knit-t2.webp'),
   sewT5: assetUrl('/source/props/prop-knit-t3.webp'),
+  /* Crafting Workbench (Stage 4+): single-crate scrap spot → two-crate plank bench → salvaged tool table → tinker's workbench */
+  workbenchT1: assetUrl('/source/props/terrace/prop-workbench-t1.webp'),
+  workbenchT2: assetUrl('/source/props/terrace/prop-workbench-t2.webp'),
+  workbenchT3: assetUrl('/source/props/terrace/prop-workbench-t3.webp'),
+  workbenchT4: assetUrl('/source/props/terrace/prop-workbench-t4.webp'),
 } as const;
 
 export type PropId = keyof typeof SCENE_PROPS;

@@ -12,6 +12,12 @@ export function miniGameClose(finished: boolean, finish: () => void, cancel: () 
 const BLOCKING_ESCAPE_SELECTOR =
   '.ows-settings-pop, .ows-overwrite-dialog[open], .ows-about-dialog[open], .ows-lift-overlay';
 
+/** Pure check for Escape closing an active mini-game (always allowed during AI "Thinking…" turns when no higher modal blocks it) */
+export function shouldHandleMiniGameEscape(key: string, repeat = false, hasBlockingLayer = false): boolean {
+  if (key !== 'Escape' || repeat) return false;
+  return !hasBlockingLayer;
+}
+
 /** Escape runs the latest `close` in capture phase (registered once; yields cleanly to higher Settings/modal layers) */
 export function useMiniGameEscape(close: () => void): void {
   const latest = useRef(close);
@@ -20,8 +26,9 @@ export function useMiniGameEscape(close: () => void): void {
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.repeat) return;
-      if (typeof document !== 'undefined' && document.querySelector(BLOCKING_ESCAPE_SELECTOR)) {
+      const hasBlockingLayer =
+        typeof document !== 'undefined' && Boolean(document.querySelector(BLOCKING_ESCAPE_SELECTOR));
+      if (!shouldHandleMiniGameEscape(e.key, e.repeat, hasBlockingLayer)) {
         return;
       }
       e.preventDefault();

@@ -60,6 +60,10 @@ export interface TerraceState {
   grillTier: number;
   /** Sewing / knitting kit 0–5 */
   sewingTier: number;
+  /** Crafting Workbench 0–4 */
+  workbenchTier: number;
+  /** Whether the one-time Axe has been crafted at the Workbench */
+  hasAxe: boolean;
   /** Harvestable today (refreshes each morning) */
   planterReady: boolean;
   /** Rainwater to collect today (refreshes each morning) */
@@ -76,6 +80,8 @@ export interface TerraceState {
   spawns: TerraceSpawns | null;
   /** Downstairs scavenging spots completed/repaired right now (e.g. `f3-fusebox`) */
   repairedSpots: string[];
+  /** Boarded apartment doorways already cleared with the crafted Axe (`f2-boarded`, `f4-boarded`, `f4-boarded-studio`) */
+  unboardedDoors: string[];
   /** All-time downstairs scavenging spots completed at least once (kept across Wind/Rain/daily resets) */
   completedEverSpots: string[];
   /** Downstairs scavenging spots lost today and locked until tomorrow */
@@ -95,6 +101,7 @@ export const STATION_TIER_KEY: Record<StationId, keyof TerraceState> = {
   barrel: 'barrelTier',
   grill: 'grillTier',
   sewing: 'sewingTier',
+  workbench: 'workbenchTier',
 };
 
 /** Pre-station saves recorded one-off builds; they map onto Tier 2 of each station */
@@ -115,6 +122,7 @@ export function stationTiersOf(s: TerraceState): StationTiers {
     barrel: s.barrelTier,
     grill: s.grillTier,
     sewing: s.sewingTier,
+    workbench: s.workbenchTier,
   };
 }
 
@@ -130,6 +138,8 @@ export function emptyTerraceState(spawns: TerraceSpawns | null = null): TerraceS
     barrelTier: 0,
     grillTier: 0,
     sewingTier: 0,
+    workbenchTier: 0,
+    hasAxe: false,
     planterReady: false,
     barrelReady: false,
     craftedPerks: [],
@@ -138,6 +148,7 @@ export function emptyTerraceState(spawns: TerraceSpawns | null = null): TerraceS
     shelterFlipX: false,
     spawns,
     repairedSpots: [],
+    unboardedDoors: [],
     completedEverSpots: [],
     failedTodaySpots: [],
     searchedRoomProps: [],
@@ -206,11 +217,11 @@ function migrateLegacyBoxes(raw: Record<string, unknown>): { raw: Record<string,
   return { raw: out, idMap };
 }
 
-/** Both crates and all 6 weeds must be present and well-formed (cartons only while on the roof), otherwise the default layout */
-function parseSpawns(raw: Record<string, unknown>): TerraceSpawns | null {
+/** Both crates (unless broken down with Axe) and all 6 weeds must be present and well-formed (cartons only while on the roof), otherwise the default layout */
+function parseSpawns(raw: Record<string, unknown>, allowBrokenCrates = false): TerraceSpawns | null {
   const spawns: TerraceSpawns = {};
   for (const id of SPAWN_IDS) {
-    if (raw[id] === undefined && isCardboardId(id)) continue;
+    if (raw[id] === undefined && (isCardboardId(id) || (allowBrokenCrates && isCrateId(id)))) continue;
     const spawn = parseSpawn(raw[id], id);
     if (!spawn) return null;
     spawns[id] = spawn;
@@ -258,11 +269,12 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
     if (obj.builtProps !== undefined && !isStringList(obj.builtProps)) return null;
     if (obj.craftedPerks !== undefined && !isStringList(obj.craftedPerks)) return null;
     if (obj.repairedSpots !== undefined && !isStringList(obj.repairedSpots)) return null;
+    if (obj.unboardedDoors !== undefined && !isStringList(obj.unboardedDoors)) return null;
     if (obj.completedEverSpots !== undefined && !isStringList(obj.completedEverSpots)) return null;
     if (obj.failedTodaySpots !== undefined && !isStringList(obj.failedTodaySpots)) return null;
     if (obj.searchedRoomProps !== undefined && !isStringList(obj.searchedRoomProps)) return null;
     if (obj.failedRoomPropsToday !== undefined && !isStringList(obj.failedRoomPropsToday)) return null;
-    for (const key of ['planterReady', 'barrelReady']) {
+    for (const key of ['hasAxe', 'planterReady', 'barrelReady']) {
       if (obj[key] !== undefined && typeof obj[key] !== 'boolean') return null;
     }
   }
@@ -271,6 +283,7 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
   if (isTerraceStage(obj.terraceStage)) state.terraceStage = obj.terraceStage;
   if (isShelterSlotId(obj.shelterSlotId)) state.shelterSlotId = obj.shelterSlotId;
   if (typeof obj.shelterFlipX === 'boolean') state.shelterFlipX = obj.shelterFlipX;
+  state.hasAxe = Boolean(obj.hasAxe);
   state.fireLit = Boolean(obj.fireLit);
   const rawSearched = Array.isArray(obj.searchedBoxes)
     ? stringList(obj.searchedBoxes)
@@ -304,6 +317,7 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
   state.craftedPerks = [...new Set(stringList(obj.craftedPerks).filter((id) => PERK_IDS.has(id)))];
   /* Saves from before the downstairs puzzles have none; migrate completedEverSpots from current repairedSpots */
   state.repairedSpots = [...new Set(stringList(obj.repairedSpots))];
+  state.unboardedDoors = [...new Set(stringList(obj.unboardedDoors))];
   state.completedEverSpots = [...new Set([...stringList(obj.completedEverSpots), ...state.repairedSpots])];
   state.failedTodaySpots = [...new Set(stringList(obj.failedTodaySpots))];
   const openDoorSet = new Set(state.repairedSpots);
@@ -336,7 +350,7 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
       const migrated = migrateLegacyBoxes(obj.spawns as Record<string, unknown>);
       idMap = migrated.idMap;
       migratedLegacyLayout = Object.keys(migrated.idMap).length > 0;
-      state.spawns = parseSpawns(migrated.raw);
+      state.spawns = parseSpawns(migrated.raw, state.hasAxe);
     }
     if (!state.spawns && strict) return null;
     /* Stage-appropriate validation & repair (respecting all currently built station footprints & hit-boxes) */
@@ -345,9 +359,9 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
   if (!state.spawns) idMap = LEGACY_DEFAULT_BOX_IDS;
 
   /*
-   * Wooden crates stay on the roof (`searchedBoxes`); modern cardboard boxes also stay
-   * visible in `searchedBoxes` until Cleaned (when their spawn is removed). Only legacy
-   * pre-split `boxes-*` parcels clear automatically on migration.
+   * Wooden crates stay on the roof (`searchedBoxes`) unless broken down with the Axe;
+   * modern cardboard boxes stay visible in `searchedBoxes` until Cleaned (when their
+   * spawn is removed). Only legacy pre-split `boxes-*` parcels clear automatically.
    */
   const fromLegacyBoxes =
     migratedLegacyLayout ||
@@ -364,7 +378,9 @@ function normalizeTerraceState(obj: Record<string, unknown>, strict: boolean): T
     state.searchedBoxes = searched.filter((id) => isCrateId(id));
   } else {
     const activeSpawns = state.spawns ?? DEFAULT_TERRACE_SPAWNS;
-    state.searchedBoxes = searched.filter((id) => isCrateId(id) || (isCardboardId(id) && Boolean(activeSpawns[id])));
+    state.searchedBoxes = searched.filter(
+      (id) => (isCrateId(id) && (!state.hasAxe || Boolean(activeSpawns[id]))) || (isCardboardId(id) && Boolean(activeSpawns[id])),
+    );
   }
   return state;
 }
@@ -462,6 +478,29 @@ export function markStoredSpotFailedToday(spotId: string): TerraceState {
   const state = withSpotFailedToday(loadTerraceState(), spotId);
   saveTerraceState(state);
   return state;
+}
+
+export function isDoorUnboarded(state: Pick<TerraceState, 'unboardedDoors'> | null, doorId: string): boolean {
+  return Boolean(state?.unboardedDoors.includes(doorId));
+}
+
+/** Records a boarded apartment door as cleared with the Axe (immutable; stays unboarded) */
+export function withDoorUnboarded(state: TerraceState, doorId: string): TerraceState {
+  return isDoorUnboarded(state, doorId)
+    ? state
+    : { ...state, unboardedDoors: [...state.unboardedDoors, doorId] };
+}
+
+/** Marks a boarded apartment door unboarded in stored rooftop state and persists it */
+export function markStoredDoorUnboarded(doorId: string): TerraceState {
+  const state = withDoorUnboarded(loadTerraceState(), doorId);
+  saveTerraceState(state);
+  return state;
+}
+
+/** Marks the crafted Axe as owned (immutable) */
+export function withAxeCrafted(state: TerraceState): TerraceState {
+  return state.hasAxe ? state : { ...state, hasAxe: true };
 }
 
 const FLOOR_RESET_RULES: Readonly<Record<string, FloorResetRule | undefined>> = Object.fromEntries(

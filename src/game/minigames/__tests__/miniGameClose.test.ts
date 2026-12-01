@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { miniGameClose, shouldExitRoomOnEscape } from '../../../ui/minigames/miniGameClose.ts';
+import {
+  miniGameClose,
+  shouldExitRoomOnEscape,
+  shouldHandleMiniGameEscape,
+} from '../../../ui/minigames/miniGameClose.ts';
+import { applyEdgeMove, createDotsState, dotsStatus } from '../dotsAndBoxes.ts';
 
 describe('closing a mini-game card', () => {
   it('cancels while the game is still running', () => {
@@ -45,5 +50,20 @@ describe('room Escape key guard (shouldExitRoomOnEscape)', () => {
     expect(
       shouldExitRoomOnEscape({ key: 'Escape', hasActivePuzzle: false, hasOpenDialog: false }),
     ).toBe(true);
+  });
+
+  it('closes Dots & Lines cleanly via Escape even mid-game during an AI ("Thinking…") turn', () => {
+    const s1 = applyEdgeMove(createDotsState('cozy'), { dir: 'h', row: 0, col: 0 })!.state;
+    expect(s1.turn).toBe('cpu');
+    expect(dotsStatus(s1)).toBe('playing');
+
+    const finish = vi.fn();
+    const cancel = vi.fn();
+    expect(shouldHandleMiniGameEscape('Escape', false, false)).toBe(true);
+    expect(shouldHandleMiniGameEscape('Escape', true, false)).toBe(false);
+    expect(shouldHandleMiniGameEscape('Escape', false, true)).toBe(false);
+    miniGameClose(dotsStatus(s1) !== 'playing', finish, cancel)();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(finish).not.toHaveBeenCalled();
   });
 });

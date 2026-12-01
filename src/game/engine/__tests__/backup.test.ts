@@ -101,6 +101,9 @@ describe('backup files', () => {
     ['a non-boolean fire flag', { fireLit: 'yes' }],
     ['a damaged box list', { searchedBoxes: [1, 2] }],
     ['a broken layout', { spawns: { 'boxes-1': { x: 4 } } }],
+    ['an out-of-range workbench tier', { workbenchTier: 5 }],
+    ['a non-boolean hasAxe flag', { hasAxe: 'crafted' }],
+    ['a damaged unboardedDoors list', { unboardedDoors: [123] }],
   ])('rejects rooftop details with %s', (_label, patch) => {
     const bad = { ...buildBackup(save, freshTerraceState(3)) };
     bad.terraceState = { ...bad.terraceState!, ...patch } as never;

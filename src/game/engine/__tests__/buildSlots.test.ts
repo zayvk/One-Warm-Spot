@@ -19,7 +19,7 @@ function permutations<T>(items: readonly T[]): T[][] {
 }
 
 const tiers = (built: Partial<StationTiers>): StationTiers => ({
-  shelter: 1, firepit: 1, planter: 0, barrel: 0, grill: 0, sewing: 0, ...built,
+  shelter: 1, firepit: 1, planter: 0, barrel: 0, grill: 0, sewing: 0, workbench: 0, ...built,
 });
 
 describe('flexible build slots', () => {

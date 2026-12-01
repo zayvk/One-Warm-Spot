@@ -4170,7 +4170,8 @@ button:disabled {
 /* Traveler inside apartment rooms: bottom-centered at floor (x, y) with directional cast + tight contact shadow */
 .ows-room-traveler {
   position: absolute;
-  transform: translateX(-50%);
+  transform: translate3d(-50%, 0, 0);
+  will-change: transform;
   pointer-events: none;
   user-select: none;
   transition: none;

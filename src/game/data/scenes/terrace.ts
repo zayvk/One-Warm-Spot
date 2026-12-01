@@ -348,6 +348,13 @@ const PLANTER_POS = { x: 0.308, y: 0.615 };
 const PLANTER_STAND = { dx: 0.042, dy: 0.034 };
 const GRILL_POS = { x: 0.722, y: 0.595 };
 const GRILL_STAND = { dx: -0.024, dy: 0.048 };
+const WORKBENCH_POS = { x: 0.142, y: 0.788 };
+const WORKBENCH_STAND = { dx: 0.068, dy: 0.014 };
+const STAGE4_SHELTER_FRONT_LEFT = {
+  position: { x: 0.195, y: 0.675 },
+  standOffset: { dx: 0.082, dy: 0.012 },
+  restOffset: { dx: 0.088, dy: 0.018 },
+} as const;
 /** Curated natural corners / walls where the player can place or move the Shelter */
 export type ShelterSlotId = 'shelter-back-left' | 'shelter-back-center' | 'shelter-front-left';
 
@@ -398,8 +405,20 @@ export function isShelterSlotId(v: unknown): v is ShelterSlotId {
   return TERRACE_SHELTER_SPOTS.some((s) => s.id === v);
 }
 
-export function shelterSpotConfig(id?: string | null): ShelterSpotConfig {
-  return TERRACE_SHELTER_SPOTS.find((s) => s.id === id) ?? TERRACE_SHELTER_SPOTS.find((s) => s.id === DEFAULT_SHELTER_SLOT_ID) ?? TERRACE_SHELTER_SPOTS[0];
+export function shelterSpotConfig(id?: string | null, stage: TerraceStage = 1): ShelterSpotConfig {
+  const spot =
+    TERRACE_SHELTER_SPOTS.find((s) => s.id === id) ??
+    TERRACE_SHELTER_SPOTS.find((s) => s.id === DEFAULT_SHELTER_SLOT_ID) ??
+    TERRACE_SHELTER_SPOTS[0];
+  if (stage >= 4 && spot.id === 'shelter-front-left') {
+    return {
+      ...spot,
+      position: { ...STAGE4_SHELTER_FRONT_LEFT.position },
+      standOffset: { ...STAGE4_SHELTER_FRONT_LEFT.standOffset },
+      restOffset: { ...STAGE4_SHELTER_FRONT_LEFT.restOffset },
+    };
+  }
+  return spot;
 }
 
 /** Flat ground objects (Ground Tarp, Weeds, Fire Pit T1) sit flush with zero drop shadow */
@@ -421,14 +440,14 @@ const STAIRWELL_POS = { x: 0.86, y: 0.66 };
  * rx 0.05 / ry 0.026) and stay clear of all 3 curated Shelter corners.
  */
 export const TERRACE_BUILD_SLOTS = [
-  /** Along the sunny left brick parapet (between Back-Left & Front-Left shelter spots) */
-  { id: 'slot-1', position: { x: 0.165, y: 0.66 }, standOffset: { dx: 0.064, dy: 0.02 }, collider: { rx: 0.032, ry: 0.018 } },
-  /** Back-right parapet (clear of Back-Center shelter spot) */
+  /** Mid-left wooden deck (between Workbench & Fire Pit, clear of Stage 4 Shelter) */
+  { id: 'slot-1', position: { x: 0.355, y: 0.805 }, standOffset: { dx: 0.058, dy: 0.012 }, collider: { rx: 0.032, ry: 0.018 } },
+  /** Back-right parapet (clear of Back-Center shelter spot & Cooking Grill) */
   { id: 'slot-2', position: { x: 0.59, y: 0.545 }, standOffset: { dx: 0, dy: 0.045 }, collider: { rx: 0.032, ry: 0.018 } },
-  /** Right parapet corner */
-  { id: 'slot-3', position: { x: 0.69, y: 0.56 }, standOffset: { dx: 0, dy: 0.045 }, collider: { rx: 0.032, ry: 0.018 } },
-  /** Snug against the stairwell bulkhead */
-  { id: 'slot-4', position: { x: 0.77, y: 0.595 }, standOffset: { dx: -0.056, dy: 0.03 }, collider: { rx: 0.032, ry: 0.018 } },
+  /** Right-center deck clear of Fire Pit & Grill */
+  { id: 'slot-3', position: { x: 0.645, y: 0.805 }, standOffset: { dx: -0.056, dy: 0.012 }, collider: { rx: 0.032, ry: 0.018 } },
+  /** Open deck toward stairwell/barrel (clear of Rainwater Barrel & doorway) */
+  { id: 'slot-4', position: { x: 0.775, y: 0.79 }, standOffset: { dx: -0.056, dy: 0.018 }, collider: { rx: 0.032, ry: 0.018 } },
 ] as const satisfies readonly BuildSlotConfig[];
 
 export const TERRACE_SLOT_IDS = TERRACE_BUILD_SLOTS.map((s) => s.id);
@@ -573,7 +592,22 @@ export const TERRACE_STATIONS: StationConfig[] = [
       { tier: 1, name: 'Grill Rack', sprite: SCENE_PROPS.grillT1, propScale: 0.088, cost: { scrap: 1, stone: 1 }, collider: { rx: 0.03, ry: 0.016 }, standOffset: GRILL_STAND, effect: 'stones', minStage: 3 },
       { tier: 2, name: 'Camp Grill', sprite: SCENE_PROPS.grillT2, propScale: 0.126, cost: { scrap: 2, stone: 2 }, collider: { rx: 0.036, ry: 0.02 }, standOffset: GRILL_STAND, effect: 'stones', minStage: 3 },
       { tier: 3, name: 'Grill Counter', sprite: SCENE_PROPS.grillT3, propScale: 0.146, cost: { timber: 2, stone: 2, scrap: 1 }, collider: { rx: 0.042, ry: 0.024 }, standOffset: GRILL_STAND, effect: 'logs', minStage: 3 },
-      { tier: 4, name: 'Hearth Kitchen', sprite: SCENE_PROPS.grillT4, propScale: 0.172, cost: { timber: 4, scrap: 2, stone: 2 }, collider: { rx: 0.046, ry: 0.025 }, standOffset: GRILL_STAND, effect: 'warm', minStage: 3 },
+      { tier: 4, name: 'Hearth Kitchen', sprite: SCENE_PROPS.grillT4, propScale: 0.172, cost: { timber: 4, scrap: 2, stone: 2 }, collider: { rx: 0.046, ry: 0.025 }, standOffset: GRILL_STAND, effect: 'warm', minStage: 4 },
+    ],
+  },
+  /* Stage 4 front-left Crafting Workbench (unlocks Axe crafting) */
+  {
+    id: 'workbench',
+    hotspotId: 'workbench',
+    minStage: 4,
+    icon: '🔨',
+    baseTier: 0,
+    buildStandOffset: WORKBENCH_STAND,
+    tiers: [
+      { tier: 1, name: 'Single-Crate Scrap Spot', sprite: SCENE_PROPS.workbenchT1, propScale: 0.088, cost: { timber: 2, scrap: 1 }, collider: { rx: 0.036, ry: 0.02 }, standOffset: WORKBENCH_STAND, effect: 'logs', minStage: 4 },
+      { tier: 2, name: 'Two-Crate Plank Bench', sprite: SCENE_PROPS.workbenchT2, propScale: 0.098, cost: { timber: 3, scrap: 1 }, collider: { rx: 0.044, ry: 0.022 }, standOffset: WORKBENCH_STAND, effect: 'logs', minStage: 4 },
+      { tier: 3, name: 'Salvaged Tool Table', sprite: SCENE_PROPS.workbenchT3, propScale: 0.128, cost: { timber: 4, scrap: 2, stone: 1 }, collider: { rx: 0.046, ry: 0.024 }, standOffset: WORKBENCH_STAND, effect: 'stones', minStage: 4 },
+      { tier: 4, name: "Tinker's Workbench", sprite: SCENE_PROPS.workbenchT4, propScale: 0.155, cost: { timber: 5, scrap: 3, cloth: 2 }, collider: { rx: 0.05, ry: 0.026 }, standOffset: WORKBENCH_STAND, effect: 'warm', minStage: 4 },
     ],
   },
   /* Later-stage slot station (deferred to Stage 4+) */
@@ -657,6 +691,15 @@ export const terraceScene: ShelterSceneConfig = {
       propSprite: '',
       label: 'Build Grill Rack',
       standOffset: GRILL_STAND,
+    },
+    {
+      id: 'workbench',
+      type: 'workbench',
+      station: 'workbench',
+      position: WORKBENCH_POS,
+      propSprite: '',
+      label: 'Craft Single-Crate Scrap Spot',
+      standOffset: WORKBENCH_STAND,
     },
     /* ── 3 curated Shelter placement corners (shown while unbuilt or moving the shelter) ── */
     ...TERRACE_SHELTER_SPOTS.map(
@@ -766,5 +809,27 @@ export const TERRACE_STAGE3_SPAWN_RULES = {
     standSpot(PLANTER_POS, PLANTER_STAND, 0.034),
     { x: GRILL_POS.x, y: GRILL_POS.y, r: 0.074 },
     standSpot(GRILL_POS, GRILL_STAND, 0.034),
+  ] as SpawnCircle[],
+} as const;
+
+/** Stage 4+ open-courtyard spawn bounds & keep-clear zones (shifted left Shelter + Crafting Workbench) */
+export const TERRACE_STAGE4_SPAWN_RULES = {
+  ...TERRACE_STAGE3_SPAWN_RULES,
+  keepClear: [
+    { x: FIREPIT_POS.x, y: FIREPIT_POS.y, r: 0.076 },
+    standSpot(FIREPIT_POS, FIREPIT_STAND, 0.036),
+    { x: STAGE4_SHELTER_FRONT_LEFT.position.x, y: STAGE4_SHELTER_FRONT_LEFT.position.y - 0.01, r: 0.092 },
+    standSpot(STAGE4_SHELTER_FRONT_LEFT.position, STAGE4_SHELTER_FRONT_LEFT.restOffset, 0.038),
+    { x: BARREL_POS.x, y: BARREL_POS.y, r: 0.078 },
+    standSpot(BARREL_POS, BARREL_STAND, 0.036),
+    { x: PLANTER_POS.x, y: PLANTER_POS.y, r: 0.072 },
+    standSpot(PLANTER_POS, PLANTER_STAND, 0.034),
+    { x: GRILL_POS.x, y: GRILL_POS.y, r: 0.074 },
+    standSpot(GRILL_POS, GRILL_STAND, 0.034),
+    { x: WORKBENCH_POS.x, y: WORKBENCH_POS.y, r: 0.076 },
+    standSpot(WORKBENCH_POS, WORKBENCH_STAND, 0.036),
+    { x: 0.84, y: 0.69, r: 0.066 },
+    { x: 0.78, y: 0.7, r: 0.05 },
+    { x: 0.585, y: 0.745, r: 0.052 },
   ] as SpawnCircle[],
 } as const;

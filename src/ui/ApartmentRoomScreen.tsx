@@ -643,10 +643,9 @@ export default function ApartmentRoomScreen({ floor, doorId, onBack }: Apartment
           })}
         </div>
 
-        {/* Grounded traveler on the clear front floor strip — non-blocking so furniture stays clickable */}
+        {/* Grounded traveler on the clear front floor strip — kept mounted across poses so Escape never drops layer paint */}
         <div className="ows-room-layer ows-room-layer--traveler" style={layerStyle(PARALLAX.traveler)}>
           <div
-            key={traveler.pose}
             className={`ows-room-traveler ${traveler.facingRight ? '' : 'ows-room-traveler--flipped'}`}
             aria-hidden="true"
             style={{

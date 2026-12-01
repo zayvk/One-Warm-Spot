@@ -11,6 +11,7 @@ import {
   TERRACE_SPAWN_RULES,
   TERRACE_STAGE2_SPAWN_RULES,
   TERRACE_STAGE3_SPAWN_RULES,
+  TERRACE_STAGE4_SPAWN_RULES,
   TERRACE_STATIONS,
   TERRACE_WEED_IDS,
   TERRACE_WEED_SOCKETS,
@@ -41,11 +42,20 @@ export interface TerraceBuiltStations {
   barrelTier?: number;
   grillTier?: number;
   sewingTier?: number;
+  workbenchTier?: number;
+  hasAxe?: boolean;
   shelterSlotId?: ShelterSlotId;
   slotAssignments?: Partial<Record<string, AssignableStationId | null>>;
 }
 
-type StationTierField = 'shelterTier' | 'firepitTier' | 'planterTier' | 'barrelTier' | 'grillTier' | 'sewingTier';
+type StationTierField =
+  | 'shelterTier'
+  | 'firepitTier'
+  | 'planterTier'
+  | 'barrelTier'
+  | 'grillTier'
+  | 'sewingTier'
+  | 'workbenchTier';
 
 const STATION_TIER_FIELDS: Readonly<Record<StationId, StationTierField>> = {
   shelter: 'shelterTier',
@@ -54,6 +64,7 @@ const STATION_TIER_FIELDS: Readonly<Record<StationId, StationTierField>> = {
   barrel: 'barrelTier',
   grill: 'grillTier',
   sewing: 'sewingTier',
+  workbench: 'workbenchTier',
 };
 
 export type Rng = () => number;
@@ -110,9 +121,15 @@ function isClearOfStructures(x: number, y: number, r: number): boolean {
   return keepClear.every((z) => stageDist({ x, y }, z) >= z.r + r);
 }
 
+function openCourtyardRules(stage: TerraceStage) {
+  if (stage >= 4) return TERRACE_STAGE4_SPAWN_RULES;
+  if (stage >= 3) return TERRACE_STAGE3_SPAWN_RULES;
+  return TERRACE_STAGE2_SPAWN_RULES;
+}
+
 /** Whether a point of radius `r` clears the open Stage 2+ floor, walls, fixed stations & Stairwell */
 function isClearOpenFloor(x: number, y: number, r: number, stage: TerraceStage = 2): boolean {
-  const { bounds, noSpawn, keepClear: kc } = stage >= 3 ? TERRACE_STAGE3_SPAWN_RULES : TERRACE_STAGE2_SPAWN_RULES;
+  const { bounds, noSpawn, keepClear: kc } = openCourtyardRules(stage);
   if (x < bounds.xMin || x > bounds.xMax || y < bounds.yMin || y > bounds.yMax) return false;
   const rx = r / aspect;
   for (const z of noSpawn) {
@@ -143,8 +160,12 @@ export interface BuiltStationExclusion {
   standSpots: TerracePoint[];
 }
 
-function stationPosition(st: (typeof TERRACE_STATIONS)[number], built?: TerraceBuiltStations): TerracePoint | null {
-  if (st.id === 'shelter') return shelterSpotConfig(built?.shelterSlotId).position;
+function stationPosition(
+  st: (typeof TERRACE_STATIONS)[number],
+  built?: TerraceBuiltStations,
+  stage: TerraceStage = 1,
+): TerracePoint | null {
+  if (st.id === 'shelter') return shelterSpotConfig(built?.shelterSlotId, stage).position;
   if (st.hotspotId) {
     return terraceScene.hotspots.find((h) => h.id === st.hotspotId)?.position ?? null;
   }
@@ -172,7 +193,7 @@ export function builtStationExclusions(
     const field = STATION_TIER_FIELDS[st.id];
     const tier = built?.[field] ?? st.baseTier;
     if (!tier || tier <= 0) continue;
-    const pos = stationPosition(st, built);
+    const pos = stationPosition(st, built, stage ?? 1);
     if (!pos) continue;
     const cfg = st.tiers.find((t) => t.tier === tier) ?? st.tiers[0];
     if (!cfg) continue;
@@ -253,7 +274,7 @@ function crowds(a: TerracePropSpawn, b: TerracePropSpawn, stage: TerraceStage = 
     if (!isBoxVariant(a.variant) && !isBoxVariant(b.variant) && matchesSocket(a, b)) return true;
     return stageDist(a, b) < spawnRadius(a) + spawnRadius(b) + gap;
   }
-  const { minDist } = stage >= 3 ? TERRACE_STAGE3_SPAWN_RULES : TERRACE_STAGE2_SPAWN_RULES;
+  const { minDist } = openCourtyardRules(stage);
   const minSep = Math.max(minDist, spawnRadius(a) + spawnRadius(b) + 0.025);
   return stageDist(a, b) < minSep;
 }
@@ -265,7 +286,7 @@ function crowds(a: TerracePropSpawn, b: TerracePropSpawn, stage: TerraceStage = 
  * - **Stage 2+:** weeds and boxes scatter freely across the open Stage 2 courtyard clear of
  *   Shelter, Fire Pit, Water Barrel, Stairwell, and each other with anti-clumping separation.
  * - **All Stages:** props must also clear every dynamically computed built station footprint
- *   and hit-box (e.g. upgraded Patched Cloth Lean-to, Sheltered Hearth, Barrel, Planter, Grill).
+ *   and hit-box (e.g. upgraded Patched Cloth Lean-to, Sheltered Hearth, Barrel, Planter, Grill, Workbench).
  */
 export function findSpawnProblems(
   spawns: TerraceSpawns,
@@ -275,7 +296,9 @@ export function findSpawnProblems(
   const problems: string[] = [];
   const exclusions = builtStationExclusions(built, stage);
   for (const id of [...TERRACE_CRATE_IDS, ...TERRACE_WEED_IDS]) {
-    if (!spawns[id]) problems.push(`${id} is missing`);
+    if (!spawns[id] && !(built?.hasAxe && (TERRACE_CRATE_IDS as readonly string[]).includes(id))) {
+      problems.push(`${id} is missing`);
+    }
   }
   const ids = SPAWN_IDS.filter((id) => spawns[id]);
   for (const id of ids) {
@@ -387,7 +410,7 @@ function placeOpenCourtyardProp({ variant, others, rng, stage = 2, exclusions, s
   const s = scale ?? 0.92 + rng() * 0.16;
   const flip = flipX ?? rng() < 0.5;
   const activeExclusions = exclusions ?? builtStationExclusions();
-  const { bounds } = stage >= 3 ? TERRACE_STAGE3_SPAWN_RULES : TERRACE_STAGE2_SPAWN_RULES;
+  const { bounds } = openCourtyardRules(stage);
 
   if (preferNearestTo) {
     let best: TerracePropSpawn | null = null;

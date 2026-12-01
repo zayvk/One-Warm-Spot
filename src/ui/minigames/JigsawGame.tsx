@@ -56,7 +56,9 @@ interface PointerTrack {
   pieceId: number;
   x0: number;
   y0: number;
+  cellPx: number;
   dragging: boolean;
+  sourceEl: HTMLButtonElement | null;
 }
 
 /** One piece cut from the painting, drawn in its own padded box */
@@ -111,6 +113,8 @@ export default function JigsawGame({ mode, title = 'Jigsaw Puzzle', onComplete, 
   const ghostRef = useRef<HTMLDivElement>(null);
   const pointer = useRef<PointerTrack | null>(null);
   const suppressClick = useRef(false);
+  const suppressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const windowCleanupRef = useRef<(() => void) | null>(null);
 
   const image = getJigsawImage(puzzle.imageId) ?? JIGSAW_IMAGES[0];
   const ready = loadedSrc === image.src;
@@ -148,6 +152,9 @@ export default function JigsawGame({ mode, title = 'Jigsaw Puzzle', onComplete, 
   useEffect(
     () => () => {
       if (handTimerRef.current) clearTimeout(handTimerRef.current);
+      if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
+      windowCleanupRef.current?.();
+      windowCleanupRef.current = null;
     },
     [],
   );
@@ -203,51 +210,99 @@ export default function JigsawGame({ mode, title = 'Jigsaw Puzzle', onComplete, 
   };
 
   const endDrag = () => {
+    windowCleanupRef.current?.();
+    windowCleanupRef.current = null;
+    const active = pointer.current;
+    if (active?.sourceEl && active.sourceEl.hasPointerCapture?.(active.pointerId)) {
+      try {
+        active.sourceEl.releasePointerCapture(active.pointerId);
+      } catch { /* ignore */ }
+    }
     pointer.current = null;
     setDrag(null);
     setHoverSlot(null);
   };
 
+  const dragHandlersRef = useRef({
+    onMove: (_e: PointerEvent) => {},
+    onUp: (_e: PointerEvent) => {},
+    onCancel: () => {},
+  });
+
+  useEffect(() => {
+    dragHandlersRef.current = {
+      onMove: (e: PointerEvent) => {
+        const p = pointer.current;
+        if (!p || p.pointerId !== e.pointerId) return;
+        if (!p.dragging) {
+          if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < DRAG_THRESHOLD) return;
+          const rect = boardRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          p.dragging = true;
+          p.cellPx = rect.width / gridSize;
+          setSelected(null);
+          setHint(null);
+          setDrag({ pieceId: p.pieceId, cellPx: p.cellPx, x: e.clientX, y: e.clientY });
+        } else {
+          moveGhost(e.clientX, e.clientY, p.cellPx);
+        }
+        const over = slotAt(e.clientX, e.clientY);
+        const next = over !== null && puzzle.slots[over] === null ? over : null;
+        if (next !== hoverSlot) setHoverSlot(next);
+      },
+      onUp: (e: PointerEvent) => {
+        const p = pointer.current;
+        if (!p || p.pointerId !== e.pointerId) return;
+        const wasDragging = p.dragging;
+        const pieceId = p.pieceId;
+        endDrag();
+        if (!wasDragging) return;
+        // Suppress the trailing click on the piece button if it receives one, then clear next tick
+        suppressClick.current = true;
+        if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
+        suppressTimerRef.current = setTimeout(() => {
+          suppressTimerRef.current = null;
+          suppressClick.current = false;
+        }, 0);
+        const target = dropTarget(pieceId, e.clientX, e.clientY);
+        if (target !== null) attemptPlace(pieceId, target);
+      },
+      onCancel: () => {
+        if (pointer.current) endDrag();
+      },
+    };
+  });
+
   const onPiecePointerDown = (e: ReactPointerEvent<HTMLButtonElement>, pieceId: number) => {
     suppressClick.current = false;
     if (!ready || solved || e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    pointer.current = { pointerId: e.pointerId, pieceId, x0: e.clientX, y0: e.clientY, dragging: false };
-  };
-
-  const onPiecePointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    const p = pointer.current;
-    if (!p || p.pointerId !== e.pointerId) return;
-    if (!p.dragging) {
-      if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < DRAG_THRESHOLD) return;
-      const rect = boardRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      p.dragging = true;
-      setSelected(null);
-      setHint(null);
-      setDrag({ pieceId: p.pieceId, cellPx: rect.width / gridSize, x: e.clientX, y: e.clientY });
-    } else if (drag) {
-      moveGhost(e.clientX, e.clientY, drag.cellPx);
-    }
-    const over = slotAt(e.clientX, e.clientY);
-    const next = over !== null && puzzle.slots[over] === null ? over : null;
-    if (next !== hoverSlot) setHoverSlot(next);
-  };
-
-  const onPiecePointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    const p = pointer.current;
-    if (!p || p.pointerId !== e.pointerId) return;
-    const wasDragging = p.dragging;
     endDrag();
-    if (!wasDragging) return;
-    // The browser still fires a click after a drag — don't let it toggle selection
-    suppressClick.current = true;
-    const target = dropTarget(p.pieceId, e.clientX, e.clientY);
-    if (target !== null) attemptPlace(p.pieceId, target);
-  };
-
-  const onPieceLostCapture = () => {
-    if (pointer.current) endDrag();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch { /* window listeners below still drive drag smoothly */ }
+    const rect = boardRef.current?.getBoundingClientRect();
+    pointer.current = {
+      pointerId: e.pointerId,
+      pieceId,
+      x0: e.clientX,
+      y0: e.clientY,
+      cellPx: rect ? rect.width / gridSize : 0,
+      dragging: false,
+      sourceEl: e.currentTarget,
+    };
+    const handleMove = (ev: PointerEvent) => dragHandlersRef.current.onMove(ev);
+    const handleUp = (ev: PointerEvent) => dragHandlersRef.current.onUp(ev);
+    const handleCancel = () => dragHandlersRef.current.onCancel();
+    window.addEventListener('pointermove', handleMove, true);
+    window.addEventListener('pointerup', handleUp, true);
+    window.addEventListener('pointercancel', handleCancel, true);
+    window.addEventListener('blur', handleCancel);
+    windowCleanupRef.current = () => {
+      window.removeEventListener('pointermove', handleMove, true);
+      window.removeEventListener('pointerup', handleUp, true);
+      window.removeEventListener('pointercancel', handleCancel, true);
+      window.removeEventListener('blur', handleCancel);
+    };
   };
 
   const onPieceClick = (pieceId: number) => {
@@ -457,11 +512,8 @@ export default function JigsawGame({ mode, title = 'Jigsaw Puzzle', onComplete, 
                         aria-pressed={selected === id}
                         aria-label={`Puzzle piece ${k + 1}`}
                         onMouseEnter={drag ? undefined : playHover}
+                        onDragStart={(e) => e.preventDefault()}
                         onPointerDown={(e) => onPiecePointerDown(e, id)}
-                        onPointerMove={onPiecePointerMove}
-                        onPointerUp={onPiecePointerUp}
-                        onPointerCancel={endDrag}
-                        onLostPointerCapture={onPieceLostCapture}
                         onClick={() => onPieceClick(id)}
                       >
                         <span key={nudged ? nudge.n : 0} className={`ows-jig-piece-inner ${nudged ? 'ows-jig-piece-inner--nudge' : ''}`}>

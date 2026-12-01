@@ -81,6 +81,8 @@ export default function DotsAndBoxesGame({
   const [round, setRound] = useState(0);
   const [chalkPos, setChalkPos] = useState<{ x: number; y: number } | null>(null);
   const chalkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cpuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closedRef = useRef(false);
   const cardRef = useRef<HTMLElement>(null);
 
   const status = dotsStatus(game);
@@ -91,8 +93,10 @@ export default function DotsAndBoxesGame({
 
   /* The opponent draws one line per beat — a chain of boxes plays out step by step */
   useEffect(() => {
-    if (!cpuTurn) return;
-    const timer = setTimeout(() => {
+    if (!cpuTurn || closedRef.current) return;
+    cpuTimerRef.current = setTimeout(() => {
+      cpuTimerRef.current = null;
+      if (closedRef.current) return;
       const r = applyEdgeMove(game, chooseDotsCpuMove(game, mode));
       if (!r) return;
       if (dotsStatus(r.state) === 'playing') {
@@ -101,7 +105,12 @@ export default function DotsAndBoxesGame({
       }
       setGame(r.state);
     }, reduceMotion ? CPU_DELAY_REDUCED_MS : CPU_DELAY_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      if (cpuTimerRef.current) {
+        clearTimeout(cpuTimerRef.current);
+        cpuTimerRef.current = null;
+      }
+    };
   }, [cpuTurn, game, mode, reduceMotion]);
 
   useEffect(() => {
@@ -117,11 +126,18 @@ export default function DotsAndBoxesGame({
   }, [status]);
 
 
-  /* Keyboard players start on the board, and land back on it when their turn returns */
+  /* Keyboard players start on the board; keep focus on the dialog during AI turns instead of falling back to body */
   useEffect(() => {
-    if (game.turn !== 'player' || finished) return;
+    if (finished) return;
+    if (game.turn !== 'player') {
+      const active = document.activeElement;
+      if (!active || active === document.body || !cardRef.current?.contains(active)) {
+        cardRef.current?.focus({ preventScroll: true });
+      }
+      return;
+    }
     const active = document.activeElement;
-    if (active && active !== document.body && cardRef.current?.contains(active)) return;
+    if (active && active !== document.body && active !== cardRef.current && cardRef.current?.contains(active)) return;
     cardRef.current?.querySelector<SVGGElement>('.ows-dots-edge')?.focus();
   }, [game.turn, finished, round]);
 
@@ -176,8 +192,17 @@ export default function DotsAndBoxesGame({
     onComplete({ outcome: status, mode });
   };
 
-  /* Once finished, × / Escape report the result like Continue */
-  const close = miniGameClose(finished, finish, onCancel);
+  /* Once finished, × / Escape report the result like Continue; during AI turns Escape cancels cleanly without stray ticks */
+  const rawClose = miniGameClose(finished, finish, onCancel);
+  const close = () => {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    if (cpuTimerRef.current) {
+      clearTimeout(cpuTimerRef.current);
+      cpuTimerRef.current = null;
+    }
+    rawClose();
+  };
   useMiniGameEscape(close);
 
   const lostLocked = status === 'loss' && !allowRetryOnLoss;
@@ -206,6 +231,7 @@ export default function DotsAndBoxesGame({
     <div className="ows-mg-overlay" onClick={(e) => e.stopPropagation()}>
       <section
         ref={cardRef}
+        tabIndex={-1}
         className={`ows-mg-card ows-dots-card ows-dots-card--${size}`}
         role="dialog"
         aria-modal="true"

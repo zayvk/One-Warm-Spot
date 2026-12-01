@@ -15,13 +15,14 @@ import {
 } from '../game/data/floors.ts';
 import { fitStage, stageLeavesGaps } from '../game/engine/stageFit.ts';
 import {
+  markStoredDoorUnboarded,
   markStoredSpotFailedToday,
   markStoredSpotRepaired,
   readStoredTerraceState,
 } from '../game/engine/terraceState.ts';
 import { addResources } from '../game/engine/scavenge.ts';
 import { RESOURCE_MAP } from '../game/data/resources.ts';
-import { playClick, playDoorCreak, playHover, playLocked, startSiteAmbience } from '../game/audio/soundEngine.ts';
+import { playAxeChop, playClick, playDoorCreak, playHover, playLocked, startSiteAmbience } from '../game/audio/soundEngine.ts';
 import type { MiniGameResult } from '../game/minigames/types.ts';
 import { formatRewardCallout } from '../game/engine/rewardCallouts.ts';
 import ElevatorPanelModal from './ElevatorPanelModal.tsx';
@@ -92,6 +93,10 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
   const [glowing, setGlowing] = useState<{ id: string; key: number } | null>(null);
   /* Spots fixed or failed today (kept in the rooftop's saved state) */
   const [repaired, setRepaired] = useState<readonly string[]>(() => readStoredTerraceState()?.repairedSpots ?? []);
+  const [hasAxe] = useState<boolean>(() => Boolean(readStoredTerraceState()?.hasAxe));
+  const [unboardedDoors, setUnboardedDoors] = useState<readonly string[]>(
+    () => readStoredTerraceState()?.unboardedDoors ?? [],
+  );
   const [failedToday, setFailedToday] = useState<readonly string[]>(
     () => readStoredTerraceState()?.failedTodaySpots ?? [],
   );
@@ -163,13 +168,26 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
       enterTimer.current = setTimeout(() => onEnterRoom(spot.id), reduceMotion ? 0 : ENTER_FADE_MS);
       return;
     }
-    if (spot.requiresTool === 'axe') {
-      playLocked();
+    if (spot.requiresTool === 'axe' && !unboardedDoors.includes(spot.id)) {
+      if (!hasAxe) {
+        playLocked();
+        setGlowing({ id: spot.id, key: Date.now() });
+        pushNotice({
+          icon: '🪓',
+          title: 'Boarded shut with planks — craft an Axe on the rooftop workbench.',
+          tone: 'build',
+        });
+        return;
+      }
+      const updated = markStoredDoorUnboarded(spot.id);
+      setUnboardedDoors(updated.unboardedDoors);
+      playAxeChop();
       setGlowing({ id: spot.id, key: Date.now() });
       pushNotice({
         icon: '🪓',
-        title: 'Boarded shut with planks — needs an axe to clear (coming soon).',
-        tone: 'build',
+        title: `${spot.label} unboarded!`,
+        body: 'Planks cleared — click again to unlock and explore inside.',
+        tone: 'unlock',
       });
       return;
     }
@@ -231,6 +249,9 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
     const isRepaired = repaired.includes(spot.id);
     if (isRepaired && spot.enterable && onEnterRoom) return floorSpotEnterLabel(spot);
     if (isRepaired && spot.puzzle) return floorSpotRepairedLabel(spot);
+    if (spot.requiresTool === 'axe' && !unboardedDoors.includes(spot.id)) {
+      return hasAxe ? `${spot.label} — Clear with Axe` : `${spot.label} (Needs Axe)`;
+    }
     return spot.label;
   };
 
@@ -304,7 +325,8 @@ export default function BuildingFloorScreen({ floor, onRide, onEnterRoom }: Buil
           const isRepaired = repaired.includes(spot.id);
           const isFailed = failedToday.includes(spot.id) && !isRepaired;
           const canEnter = isRepaired && Boolean(spot.enterable && onEnterRoom);
-          const showLockCue = !isRepaired && (spot.requiresTool === 'axe' || (Boolean(spot.puzzle) && !spot.hasSparks));
+          const needsAxe = spot.requiresTool === 'axe' && !unboardedDoors.includes(spot.id);
+          const showLockCue = !isRepaired && (needsAxe || (Boolean(spot.puzzle) && !spot.hasSparks));
           const label = spotLabel(spot);
           return (
             <button

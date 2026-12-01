@@ -59,7 +59,7 @@ interface TimelapseBeat {
   flip: boolean;
 }
 
-const STAGE_RESTORE_COPY: Readonly<Record<2 | 3, {
+const STAGE_RESTORE_COPY: Readonly<Record<2 | 3 | 4, {
   caption: string;
   sub: string;
   callout: string;
@@ -80,6 +80,13 @@ const STAGE_RESTORE_COPY: Readonly<Record<2 | 3, {
     noticeTitle: 'Stage 3 · Garden, Grill & Floor 3 Open',
     noticeBody: 'Herb Plantation & Cooking Grill are unlocked on the terrace, and Floor 3 is now reachable by elevator.',
   },
+  4: {
+    caption: 'Fresh timber meets the open air. Your rooftop workshop awaits.',
+    sub: 'Crafting Workbench & Sewing Kit unlocked · Hearth Kitchen & Floor 4 reachable by lift',
+    callout: 'Floor 4 Unlocked in Elevator!',
+    noticeTitle: 'Stage 4 · Workshop, Sewing & Floor 4 Open',
+    noticeBody: 'Crafting Workbench, Sewing Kit, and Hearth Kitchen are unlocked, and the elevator reaches Floor 4.',
+  },
 };
 
 function pickRandom<T>(items: readonly T[]): T {
@@ -88,9 +95,9 @@ function pickRandom<T>(items: readonly T[]): T {
 
 /**
  * Generates 9 brisk task beats cycling across pulling weeds (`search`), repairing shelter/hearth (`fix`),
- * rummaging cartons/crates (`search`), and tending the barrel/stairwell (`reach`) with short `walk` steps.
+ * rummaging cartons/crates (`search`), and tending the barrel/garden/workbench (`reach`) with short `walk` steps.
  */
-function buildTimelapseBeats(targetStage: 2 | 3): TimelapseBeat[] {
+function buildTimelapseBeats(targetStage: 2 | 3 | 4): TimelapseBeat[] {
   const weedSpots = [
     { x: '35%', y: '62%', flip: false },
     { x: '61%', y: '69%', flip: true },
@@ -106,15 +113,21 @@ function buildTimelapseBeats(targetStage: 2 | 3): TimelapseBeat[] {
     { x: '56%', y: '79%', flip: false },
     { x: '71%', y: '67%', flip: true },
   ] as const;
-  const tendSpots: readonly { x: string; y: string; flip: boolean }[] = targetStage >= 3
+  const tendSpots: readonly { x: string; y: string; flip: boolean }[] = targetStage >= 4
     ? [
+        { x: '21%', y: '78%', flip: true },
+        { x: '34%', y: '63%', flip: false },
         { x: '85%', y: '79%', flip: false },
-        { x: '77%', y: '69%', flip: true },
       ]
-    : [
-        { x: '78%', y: '69%', flip: false },
-        { x: '25%', y: '74%', flip: true },
-      ];
+    : targetStage >= 3
+      ? [
+          { x: '85%', y: '79%', flip: false },
+          { x: '77%', y: '69%', flip: true },
+        ]
+      : [
+          { x: '78%', y: '69%', flip: false },
+          { x: '25%', y: '74%', flip: true },
+        ];
   const walks = [
     { x: '39%', y: '71%', flip: false },
     { x: '58%', y: '71%', flip: true },
@@ -185,7 +198,7 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
   const restoreChecklistOpen = restoreHoverOpen || restorePinnedOpen;
   const restoreWrapRef = useRef<HTMLDivElement>(null);
   const [restoringStage, setRestoringStage] = useState<'idle' | 'glow' | 'reveal'>('idle');
-  const [restoringTarget, setRestoringTarget] = useState<2 | 3>(2);
+  const [restoringTarget, setRestoringTarget] = useState<2 | 3 | 4>(2);
   const [timelapseBeats, setTimelapseBeats] = useState<TimelapseBeat[]>([]);
   const restoreTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -283,7 +296,7 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
     return canvasRef.current?.performStationAction(stationId, action) ?? false;
   }, []);
 
-  const handleContainerAction = useCallback((hotspotId: string, action: 'search' | 'clean') => {
+  const handleContainerAction = useCallback((hotspotId: string, action: 'search' | 'clean' | 'chop') => {
     return canvasRef.current?.performContainerAction(hotspotId, action) ?? false;
   }, []);
 
@@ -376,11 +389,16 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
   const slotChoices = stationState
     ? unplacedStations(stationState.slots).flatMap((id) => stations.filter((s) => s.assignableId === id))
     : [];
-  /* Stage 1 -> 2 and Stage 2 -> 3 restoration readiness & gentle trigger */
+  /* Stage 1 -> 2, Stage 2 -> 3, and Stage 3 -> 4 restoration readiness & gentle trigger */
   const currentStage = stationState?.terraceStage ?? readStoredTerraceState()?.terraceStage ?? 1;
-  const nextRestoreTarget: 2 | 3 | null = currentStage === 1 ? 2 : currentStage === 2 ? 3 : null;
+  const nextRestoreTarget: 2 | 3 | 4 | null =
+    currentStage === 1 ? 2 : currentStage === 2 ? 3 : currentStage === 3 ? 4 : null;
   const restoreChecklist = useMemo(() => {
-    if (!stationState || chosenSite !== 'terrace' || (stationState.terraceStage !== 1 && stationState.terraceStage !== 2)) {
+    if (
+      !stationState ||
+      chosenSite !== 'terrace' ||
+      (stationState.terraceStage !== 1 && stationState.terraceStage !== 2 && stationState.terraceStage !== 3)
+    ) {
       return [];
     }
     const stored = readStoredTerraceState();
@@ -390,6 +408,8 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
         shelterTier: stationState.tiers.shelter,
         firepitTier: stationState.tiers.firepit,
         barrelTier: stationState.tiers.barrel,
+        planterTier: stationState.tiers.planter,
+        grillTier: stationState.tiers.grill,
         day,
         completedEverSpots: stored?.completedEverSpots ?? [],
         spawns: stored?.spawns ?? null,
@@ -401,7 +421,11 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
   }, [chosenSite, stationState, day, resources]);
 
   const restoreReady = useMemo(() => {
-    if (!stationState || chosenSite !== 'terrace' || (stationState.terraceStage !== 1 && stationState.terraceStage !== 2)) {
+    if (
+      !stationState ||
+      chosenSite !== 'terrace' ||
+      (stationState.terraceStage !== 1 && stationState.terraceStage !== 2 && stationState.terraceStage !== 3)
+    ) {
       return false;
     }
     const stored = readStoredTerraceState();
@@ -411,6 +435,8 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
         shelterTier: stationState.tiers.shelter,
         firepitTier: stationState.tiers.firepit,
         barrelTier: stationState.tiers.barrel,
+        planterTier: stationState.tiers.planter,
+        grillTier: stationState.tiers.grill,
         day,
         completedEverSpots: stored?.completedEverSpots ?? [],
         spawns: stored?.spawns ?? null,
@@ -557,7 +583,11 @@ export default function ShelterScreen({ onBackToTitle, onRide, onSceneReady }: S
             role="tooltip"
           >
             <p className="ows-restore-checklist__title">
-              {currentStage === 1 ? 'Clear the rooftop rubble' : 'Restore terrace · Stage 3'}
+              {currentStage === 1
+                ? 'Clear the rooftop rubble'
+                : currentStage === 2
+                  ? 'Restore terrace · Stage 3'
+                  : 'Restore terrace · Stage 4'}
             </p>
             <ul className="ows-restore-checklist__list">
               {restoreChecklist.map((item) => (

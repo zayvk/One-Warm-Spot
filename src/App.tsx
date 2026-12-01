@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useCallback, useEffect, useRef } from 'react';
 import './styles/theme.css';
 import { useGameStore } from './game/store/useGameStore.ts';
 import { unlock, startMenuMusic, fadeOutMenuMusic, fadeInMenuMusic } from './game/audio/soundEngine.ts';
@@ -6,9 +6,10 @@ import TitleScreen from './ui/TitleScreen.tsx';
 import SiteSelector from './ui/SiteSelector.tsx';
 import ArrivalCutscene from './ui/ArrivalCutscene.tsx';
 import ShelterScreen from './ui/ShelterScreen.tsx';
-import BuildingFloorScreen from './ui/BuildingFloorScreen.tsx';
-import ApartmentRoomScreen from './ui/ApartmentRoomScreen.tsx';
 import LiftRideScreen from './ui/LiftRideScreen.tsx';
+
+const BuildingFloorScreen = lazy(() => import('./ui/BuildingFloorScreen.tsx'));
+const ApartmentRoomScreen = lazy(() => import('./ui/ApartmentRoomScreen.tsx'));
 import AudioToggle from './ui/AudioToggle.tsx';
 import NoticeToasts from './ui/NoticeToasts.tsx';
 import { isFloorUnlockedForStage, type BuildingFloorId, type DownstairsFloorId } from './game/data/floors.ts';
@@ -184,10 +185,16 @@ export default function App() {
     );
   } else if (activeScreen === 'floor') {
     content = (
-      <BuildingFloorScreen key={`${floor}-${sceneRevision}`} floor={floor} onRide={(to) => rideFrom(floor, to)} onEnterRoom={enterRoom} />
+      <Suspense fallback={null}>
+        <BuildingFloorScreen key={`${floor}-${sceneRevision}`} floor={floor} onRide={(to) => rideFrom(floor, to)} onEnterRoom={enterRoom} />
+      </Suspense>
     );
   } else if (activeScreen === 'room' && roomDoor) {
-    content = <ApartmentRoomScreen key={roomDoor} floor={floor} doorId={roomDoor} onBack={leaveRoom} />;
+    content = (
+      <Suspense fallback={null}>
+        <ApartmentRoomScreen key={roomDoor} floor={floor} doorId={roomDoor} onBack={leaveRoom} />
+      </Suspense>
+    );
   } else {
     content = (
       <ShelterScreen

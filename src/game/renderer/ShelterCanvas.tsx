@@ -40,8 +40,8 @@ export interface ShelterCanvasHandle {
   performStationAction: (stationId: string, action: StationMenuAction) => boolean;
   /** Cancel shelter corner relocation highlight */
   cancelMoveShelter: () => void;
-  /** Walk to a container hotspot and run Search or Clean */
-  performContainerAction: (hotspotId: string, action: 'search' | 'clean') => boolean;
+  /** Walk to a container hotspot and run Search, Clean, or Break Down */
+  performContainerAction: (hotspotId: string, action: 'search' | 'clean' | 'chop') => boolean;
   /** Advance the rooftop terrace restoration stage beneath existing structures */
   restoreTerraceStage: (nextStage?: TerraceStage) => boolean;
   /** Hide/reveal the live Pixi Traveler while a full-screen restoration timelapse plays */
@@ -139,7 +139,7 @@ export default function ShelterCanvas({
     performStationAction: (id: string, action: StationMenuAction) =>
       sceneRef.current?.performStationAction(id, action) ?? false,
     cancelMoveShelter: () => sceneRef.current?.cancelMoveShelter(),
-    performContainerAction: (hotspotId: string, action: 'search' | 'clean') =>
+    performContainerAction: (hotspotId: string, action: 'search' | 'clean' | 'chop') =>
       sceneRef.current?.performContainerAction(hotspotId, action) ?? false,
     restoreTerraceStage: (nextStage: TerraceStage = 2) =>
       sceneRef.current?.restoreTerraceStage(nextStage) ?? false,
